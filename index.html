@@ -760,7 +760,7 @@ const FIREBASE_CONFIG = {
   messagingSenderId: "11672772536",
   appId: "1:11672772536:web:a31cbf0dc84dc75cfe794d"
 };
-const APP_VERSION='1.25.1';
+const APP_VERSION='1.25.2';
 /* Conta do gabinete (administradora da plataforma). Tem de ser igual ao email nas regras do Firestore. */
 const ADMIN_EMAIL = 'dafilgest.sistemas@gmail.com';
 const PRESET_ADMIN = { gabinete:'Dafilgest — Gabinete de Contabilidade, Unipessoal, Lda.', responsavel:'Rui Gonçalves', titulo:'Contabilista Certificado — Inscrito na OCC 46003', operadores:['Rui','Beatriz','Filipa'] };
@@ -6798,13 +6798,15 @@ plOrgTxt.anRef='da análise guardada do ano'; plOrgCls.anRef='ok';
 async function anRef(nif,ano){ const k=nif+'_'+ano; if(k in S.anRefC) return S.anRefC[k]; let res=null;
   try{ const L=(await apList()).filter(m=>m.nif===nif&&String(m.data||'').slice(0,4)===String(ano)).sort((a,b)=>String(b.data).localeCompare(String(a.data)));
     if(L.length){ const st=await plApLer(L[0].id); if(st){ const ap=apRestore(st); if(ap.accounts.length){ const r=apCalc(ap); const D=apDR(ap.accounts,r); const mA=+String(L[0].data).slice(5,7)||12;
-      res={id:L[0].id,data:L[0].data,mA,mb:D.vnd>0?1-r.cmvmc/D.vnd:null,amM:r.amortizacao>0?r.amortizacao/mA:0,ef:+ap.existencias.aFinais||0,bf:+ap.existencias.bFinais||0,F:r.F,lbl:'análise guardada de '+apDataPT(L[0].data)}; } } } }
+      const amM=r.amortizacao>0?(r.F.amAp?r.amortizacao/mA:r.amortizacao/12):0; // amortizações indicadas na análise = valor do exercício completo → duodécimos; lançadas no SAF-T = do período
+      res={id:L[0].id,data:L[0].data,mA,mb:D.vnd>0?1-r.cmvmc/D.vnd:null,amM,amAnual:r2(amM*12),ef:+ap.existencias.aFinais||0,bf:+ap.existencias.bFinais||0,F:r.F,lbl:'análise guardada de '+apDataPT(L[0].data)}; } } } }
   catch(e){ console.error(e); }
   return S.anRefC[k]=res; }
 const _apSaveAn=apSave; apSave=async function(){ const ok=await _apSaveAn.apply(this,arguments); S.anRefC={}; S.plC=null; return ok; };
 const _apDelAn=apDel; apDel=async function(){ S.anRefC={}; S.plC=null; return _apDelAn.apply(this,arguments); };
-const _plAnoAn=plAno; plAno=async function(Y,to,par,apIdx,amAnt){ const z=await _plAnoAn.apply(this,arguments); if(!z||z.org.ap) return z;
+const _plAnoAn=plAno; plAno=async function(Y,to,par,apIdx,amAnt){ const z=await _plAnoAn.apply(this,arguments); if(!z) return z;
   const A=await anRef(Y.nif,Y.ano); if(!A) return z; const P0=par||{}; const p=Object.assign({},P0); const E=z.ap.existencias; let mud=false;
+  if(z.org.ap){ if(!z.F.amAp&&plNum(P0.am)==null&&A.amM>0&&Math.abs(E.amort-r2(A.amM*to))>=0.01){ p.am=r2(A.amM*to); const z3=await _plAnoAn.call(this,Y,to,p,apIdx,amAnt); z3.org.am='anRef'; z3.org.anRef=A; return z3; } return z; }
   if(!z.F.cevcAp&&plNum(P0.aF)==null&&!(A.F&&A.F.cevcAp)&&(Math.abs(E.aIniciais)>=0.005||Math.abs(E.aCompras)>=0.005||A.ef)){ let ef=null; if(A.mA===to) ef=A.ef; else if(A.mb!=null) ef=Math.max(0,r2(E.aIniciais+E.aCompras-z.D.vnd*(1-A.mb))); if(ef!=null){ p.aF=ef; mud=true; } }
   if(!z.F.varAp&&plNum(P0.bF)==null&&A.mA===to&&A.bf){ p.bF=A.bf; mud=true; }
   if(!z.F.amAp&&plNum(P0.am)==null&&A.amM>0){ p.am=r2(A.amM*to); mud=true; }
@@ -6813,9 +6815,9 @@ const _plAnoAn=plAno; plAno=async function(Y,to,par,apIdx,amAnt){ const z=await 
 /* Demonstrações & IRC: nova análise noutra data do mesmo exercício parte da análise já guardada */
 const _apFromSaftAn=apFromSaft; apFromSaft=async function(nif,ano,to,enc,keep){ const ap=await _apFromSaftAn.apply(this,arguments); if(!ap||!ap.accounts) return ap;
   try{ const A=await anRef(nif,ano); if(!A||A.data===ap.data) return ap; const F=apFlags(ap.accounts), E=ap.existencias; const toM=+String(ap.data).slice(5,7)||12; const sug=[];
-    if(!F.amAp&&!(+E.amort)&&A.amM>0){ E.amort=r2(A.amM*toM); sug.push('amortizações'); }
+    if(!F.amAp&&!(+E.amort)&&A.amM>0){ E.amort=A.amAnual; sug.push('amortizações do exercício'); }
     if(!F.cevcAp&&!(+E.aFinais)&&A.mb!=null&&!(A.F&&A.F.cevcAp)){ const vnd=apDR(ap.accounts,null).vnd; const ef=Math.max(0,r2(E.aIniciais+E.aCompras-vnd*(1-A.mb))); if(ef>0){ E.aFinais=ef; sug.push('existência final'); } }
-    if(sug.length) toast(`${ico('eye')} ${sug.join(' e ')} propostas a partir da ${esc(A.lbl)} (duodécimos e margem bruta dessa análise). Confirme no passo 2.`,'ok'); }
+    if(sug.length) toast(`${ico('eye')} ${sug.join(' e ')} propostas a partir da ${esc(A.lbl)} (amortizações do exercício completo; existência pela margem bruta dessa análise). Confirme no passo 2.`,'ok'); }
   catch(e){ console.error(e); } return ap; };
 </script>
 </body>
