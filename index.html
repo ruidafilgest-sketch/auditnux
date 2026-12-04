@@ -760,7 +760,7 @@ const FIREBASE_CONFIG = {
   messagingSenderId: "11672772536",
   appId: "1:11672772536:web:a31cbf0dc84dc75cfe794d"
 };
-const APP_VERSION='1.23.0';
+const APP_VERSION='1.24.0';
 /* Conta do gabinete (administradora da plataforma). Tem de ser igual ao email nas regras do Firestore. */
 const ADMIN_EMAIL = 'dafilgest.sistemas@gmail.com';
 const PRESET_ADMIN = { gabinete:'Dafilgest — Gabinete de Contabilidade, Unipessoal, Lda.', responsavel:'Rui Gonçalves', titulo:'Contabilista Certificado — Inscrito na OCC 46003', operadores:['Rui','Beatriz','Filipa'] };
@@ -6004,7 +6004,7 @@ function plAuditoria(C){ const it=[]; const add=(sev,ano,t,d)=>it.push({sev,ano,
     if(z.X.cx11<-0.005) add('err',z.ano,`Caixa com saldo credor em ${z.ano}`,`Conta 11 com ${eur(z.X.cx11)} — impossível na realidade; indica pagamentos registados sem a entrada correspondente.`);
     else if(z.X.at>0&&z.X.cx11>Math.max(5000,z.X.at*0.1)) add('warn',z.ano,`Caixa elevada em ${z.ano}`,`Conta 11 com ${eur(z.X.cx11)} (${plPct(z.X.cx11/z.X.at)} do ativo) — confirmar a existência física do numerário.`);
     if(Math.abs(z.Bl.v.ajp)>=1) add('warn',z.ano,`Ajustamentos de encerramento pendentes em ${z.ano}`,`${eur(z.Bl.v.ajp)} no capital próprio: diferença entre os pressupostos indicados e o balancete (existências/amortizações/imposto ainda não contabilizados).`);
-    if(z.org.ex==='est') add('info',z.ano,`Existência final de ${z.ano} estimada`,'Sem inventário indicado: assumiu-se a existência final igual à inicial (CMVMC = compras). Indique a existência real em «Pressupostos por ano».');
+    if(z.org.ex==='est') add('info',z.ano,`Existência final de ${z.ano} estimada`,'Sem inventário indicado: a existência final foi estimada pela margem bruta de referência (do próprio ano fechado ou do ano anterior; sem referência, igual à inicial). Indique a existência real em «Pressupostos por ano».');
     if(z.org.am==='est') add('info',z.ano,`Amortizações de ${z.ano} estimadas`,`Ainda não lançadas: estimadas em ${eur(z.ap.existencias.amort)} (duodécimos do ano anterior).`);
     if(z.org.am==='falta') add('warn',z.ano,`Amortizações de ${z.ano} em falta`,'Há ativos fixos mas as amortizações do período não estão lançadas nem indicadas — o resultado está sobreavaliado.');
     if(z.incompleto) add('warn',z.ano,`${z.ano} com dados só até ${plMes(z.real)}`,`O período analisado vai até ${plMes(z.to)}, mas o SAF-T deste ano tem movimento normal só até ${plMes(z.real)}.`); }
@@ -6162,7 +6162,7 @@ function plTabPar(el,C){ const U=S.pl, par=S.plPar[U.nif]||(S.plPar[U.nif]={});
      <td class="num"><input class="inp mono" style="width:130px;text-align:right" data-pk="${z.chave}|imp" value="${plNum(p.imp)!=null?String(p.imp).replace('.',','):''}" placeholder="${n2(z.r.totalImposto)}"><div class="hint">${z.org.imp==='saft'?'lançado no SAF-T (812)':z.org.imp==='est'?'estimado (IRC + derrama)':plOrgTxt[z.org.imp]}</div></td>
      <td class="num"><b class="${z.r.resultadoLiquidoFinal<0?'st-crit':''}">${n2(z.r.resultadoLiquidoFinal)}</b></td><td><button class="btn sm" data-apgo="${z.ano}" title="Abrir este ano em Demonstrações & IRC (IRC completo, correções, prejuízos)">${ico('scale')}</button></td></tr>`; }).join('')}</tbody></table></div>
    <div class="row" style="justify-content:flex-end;gap:8px;margin-top:14px"><button class="btn" id="ppLimpa">${ico('undo')} Limpar valores indicados</button><button class="btn pri" id="ppOk">${ico('save')} Guardar e recalcular</button></div>
-   <p class="hint" style="margin-top:10px">Regras quando fica em branco: existência final = existência inicial (CMVMC = compras do período); amortizações = duodécimos das do ano anterior; imposto = o lançado na 812 ou, se não houver, IRC estimado com as taxas do ano e a derrama da ficha. Se houver uma análise guardada em Demonstrações &amp; IRC para a mesma data, os valores dela têm prioridade.</p></div>`;
+   <p class="hint" style="margin-top:10px">Regras quando fica em branco: existência final estimada para manter a margem bruta de referência (a do próprio ano, se fechado, ou a do ano anterior; sem referência, igual à inicial); amortizações = duodécimos das do ano anterior; imposto = o lançado na 812 ou, se não houver, IRC estimado com as taxas do ano e a derrama da ficha. Se houver uma análise guardada em Demonstrações &amp; IRC para a mesma data, os valores dela têm prioridade.</p></div>`;
   $('#ppOk').onclick=async()=>{ $$('[data-pk]',el).forEach(i=>{ const [ch,k]=i.dataset.pk.split('|'); const v=i.value.trim().replace(/\s/g,'').replace(/\.(?=\d{3}(\D|$))/g,'').replace(',','.'); const o=par[ch]||(par[ch]={}); if(v===''||isNaN(+v)) delete o[k]; else o[k]=+v; if(!Object.keys(o).length) delete par[ch]; });
     if(await plParGravar(U.nif)){ toast(`${ico('save')} Pressupostos guardados — análise recalculada`,'ok'); S.plC=null; RENDER.plurianual(); } };
   $('#ppLimpa').onclick=async()=>{ if(!confirm('Apagar os valores indicados à mão para estes anos? Voltam a ser usadas as regras automáticas.')) return; for(const z of C.A) delete par[z.chave]; if(await plParGravar(U.nif)){ S.plC=null; RENDER.plurianual(); } };
@@ -6336,6 +6336,216 @@ const _pdfTableForte=pdfTable; pdfTable=function(doc,y,head,body,opt){ opt=Objec
   opt.footStyles=Object.assign({fillColor:[226,236,248],textColor:PC.ink,fontStyle:'bold'},opt.footStyles||{});
   if(opt.styles.textColor!==PC.ink&&String(opt.styles.textColor)!==String(PC.ink)&&!opt._corPropria) opt.styles.textColor=PC.ink;
   return _pdfTableForte.call(this,doc,y,head,body,opt); };
+
+/* =========================================================================
+   1.24 — RAI MENSAL e SIMULADOR DE RESULTADOS (separadores da Análise plurianual)
+   RAI mensal: cada mês com CMVMC, amortizações e variação acertados
+   (margem do próprio ano fechado, do ano anterior, ou compras do período),
+   EBITDA, margens, acumulados e comparação com os anos anteriores.
+   Simulador: cenários «e se…» sobre o período ou o ano projetado, com IRC,
+   resultado líquido, ponto crítico e rácios.
+   ========================================================================= */
+PL_TABS.splice(PL_TABS.findIndex(t=>t[0]==='mes')+1,0,['rai','RAI mensal'],['sim','Simulador']);
+S.rai={ano:'',met:'auto'}; S.sim=null;
+const RAI_MET=[['auto','Automático (o melhor disponível)'],['proprio','Margem do próprio ano (fechado)'],['anterior','Margem do ano anterior'],['compras','Compras do período (existência constante)']];
+const raiPP=v=>{ const x=Math.round(v*10)/10; return (x>0?'+':'')+(x===0?0:x).toFixed(1).replace('.',','); };
+const raiK=v=>v==null||!isFinite(v)?'—':n2(v);
+
+/* ---------- referência anual de um exercício fechado: margem bruta e amortizações ---------- */
+function raiRefAno(Y){ if(!Y||(Y.maxP||0)<12) return null; const A=apAccFromBal(Y,glBal(Y,1,12,1)); const F=apFlags(A);
+  const vnd=-A.filter(a=>/^7[12]/.test(a.conta)).reduce((s,a)=>s+a.saldo,0); if(!F.cevcAp||vnd<=0) return {mb:null,am:F.amAp?F.amPosto:0,vnd};
+  return {mb:1-F.cevcPosto/vnd,am:F.amAp?F.amPosto:0,vnd}; }
+
+/* ---------- RAI de um exercício, mês a mês ---------- */
+function raiCalc(Y,Yp,met,par){ const ult=Math.min(12,Y.maxP||12); const own=raiRefAno(Y), prv=raiRefAno(Yp);
+  let mbRef=null, mbOrg='compras';
+  if((met==='auto'||met==='proprio')&&own&&own.mb!=null){ mbRef=own.mb; mbOrg='proprio'; }
+  else if((met==='auto'||met==='anterior')&&prv&&prv.mb!=null){ mbRef=prv.mb; mbOrg='anterior'; }
+  const amRef=own&&own.am?own.am:prv&&prv.am?prv.am:0, amOrg=own&&own.am?'proprio':prv&&prv.am?'anterior':'';
+  const cum=[]; for(let m=1;m<=ult;m++){ const A=apAccFromBal(Y,glBal(Y,1,m,m>=12?1:0)); const F=apFlags(A); const p=(par||{})[Y.ano+'_'+m]||{};
+    const vnd=-A.filter(a=>/^7[12]/.test(a.conta)).reduce((s,a)=>s+a.saldo,0);
+    let cmv,oC; if(F.cevcAp){ cmv=F.cevcPosto; oC='saft'; } else if(plNum(p.aF)!=null){ cmv=F.saldoA+F.compras31-plNum(p.aF); oC='manual'; }
+      else if(mbRef!=null){ cmv=Math.max(0,vnd*(1-mbRef)); oC=mbOrg; } else { cmv=F.compras31; oC='compras'; }
+    let am,oA; if(F.amAp){ am=F.amPosto; oA='saft'; } else if(plNum(p.am)!=null){ am=plNum(p.am); oA='manual'; } else if(amRef>0){ am=amRef*m/12; oA='duod'; } else { am=0; oA='falta'; }
+    const D=apDR(A,{F,cmvmc:cmv,variacaoProducao:0,amortizacao:am,totalImposto:0});
+    const out=(D.iinv+D.idiv+D.prov+D.iout+D.ogs)-(D.sub+D.var+D.tpe+D.jvg+D.orr);
+    cum.push({m,vnd:D.vnd,cmv:D.cmv,fse:D.fse,pes:D.pes,out,ebitda:D['=ebitda'],dep:D.dep,jur:D.jur-D.jo,rai:D['=rai'],oC,oA}); }
+  const K=['vnd','cmv','fse','pes','out','ebitda','dep','jur','rai'];
+  const mes=cum.map((c,i)=>{ const o={m:c.m,oC:c.oC,oA:c.oA}; for(const k of K) o[k]=r2(c[k]-(i?cum[i-1][k]:0)); o.mb=r2(o.vnd-o.cmv); return o; });
+  const ac=cum.map(c=>{ const o={m:c.m}; for(const k of K) o[k]=r2(c[k]); o.mb=r2(o.vnd-o.cmv); return o; });
+  return {ano:String(Y.ano),ult,mes,ac,mbRef,mbOrg,amRef,amOrg,fechado:!!(own&&own.mb!=null)}; }
+const RAI_AM={proprio:'do próprio ano',anterior:'do ano anterior'};
+const RAI_ORG={proprio:'margem do próprio ano',anterior:'margem do ano anterior',compras:'compras do período',saft:'lançado no SAF-T',manual:'indicado',duod:'duodécimos',falta:'em falta'};
+
+async function raiTodos(C){ const par=await plParLer(C.nif); const met=S.rai.met; const key=C.key+'|'+met;
+  if(C._rai&&C._rai.key===key) return C._rai.R;
+  const R={}; for(const z of C.A){ const Yp=C.Ys[String(+z.ano-1)]||(await glLoad(C.nif+'_'+(+z.ano-1))); R[z.ano]=raiCalc(z.Y,Yp,met,par); }
+  C._rai={key,R}; return R; }
+
+async function plTabRai(el,C){ const R=await raiTodos(C); const anos=C.A.map(z=>z.ano); if(!S.rai.ano||!anos.includes(S.rai.ano)) S.rai.ano=anos[anos.length-1];
+  const ano=S.rai.ano, X=R[ano], Xp=R[String(+ano-1)]; const cor=plCores(anos.length); const M=X.ult;
+  const tot=X.ac[M-1], totp=Xp&&Xp.ac[Math.min(M,Xp.ult)-1]&&Xp.ult>=M?Xp.ac[M-1]:null;
+  const dv=(a,b)=>{ const q=plVar(a,b); return q==null?'':`<span class="${q>=0?'st-ok':'st-crit'}">${q>=0?'▲':'▼'} ${plPct(Math.abs(q))}</span> vs ${+ano-1}`; };
+  const best=X.mes.reduce((a,b)=>b.rai>a.rai?b:a), worst=X.mes.reduce((a,b)=>b.rai<a.rai?b:a);
+  const nEst=X.mes.filter(o=>!['saft','manual'].includes(o.oC)||!['saft','manual'].includes(o.oA)).length;
+  const raiCum=anos.map(a=>{ const r=R[a]; return GL_MES.map((x,i)=>i<r.ult?r.ac[i].rai:null); });
+  el.innerHTML=`<div class="card"><div class="toolbar" style="margin:0;flex-wrap:wrap"><label class="fld">Exercício<select class="inp" id="raA">${anos.map(a=>`<option ${a===ano?'selected':''}>${a}</option>`).join('')}</select></label>
+     <label class="fld" style="min-width:300px">CMVMC dos meses sem inventário<select class="inp" id="raM">${RAI_MET.map(([k,l])=>`<option value="${k}" ${S.rai.met===k?'selected':''}>${l}</option>`).join('')}</select></label>
+     <span class="sp"></span><div class="row" style="gap:6px;margin-top:14px"><button class="btn sm gold" id="raP">${ico('pdf')} RAI mensal em PDF</button><button class="btn sm" id="raX">${ico('down')} Excel</button></div></div>
+   <p class="hint" style="margin:10px 0 0">CMVMC: ${esc(RAI_ORG[X.mbOrg])}${X.mbRef!=null?` (margem bruta de <b>${plPct(X.mbRef)}</b>)`:''} · amortizações: ${X.amOrg?'as '+esc(RAI_AM[X.amOrg])+` (${eur(X.amRef)} por ano, em duodécimos)`:'só as lançadas'} · ${nEst?`<b>${nEst}</b> mês(es) com valores estimados — indique a existência real em «Pressupostos por ano» para afinar`:'todos os meses com valores lançados ou indicados'}.</p></div>
+  <div class="grid g4" style="margin-top:16px">${kpi(`RAI acumulado ${ano}`,`<span class="${tot.rai<0?'st-crit':''}">${eur(tot.rai)}</span>`,totp?dv(tot.rai,totp.rai):`janeiro a ${plMes(M)}`)}${kpi('EBITDA acumulado',eur(tot.ebitda),totp?dv(tot.ebitda,totp.ebitda):'')}${kpi('Margem bruta acumulada',plPct(tot.vnd?tot.mb/tot.vnd:null),totp&&totp.vnd&&tot.vnd?`${raiPP((tot.mb/tot.vnd-totp.mb/totp.vnd)*100)} p.p. vs ${+ano-1}`:'')}${kpi('Melhor e pior mês',`${GL_MES[best.m-1].slice(0,3)} · ${GL_MES[worst.m-1].slice(0,3)}`,`${plK(best.rai)} · ${plK(worst.rai)}`)}</div>
+  <div class="grid g2" style="margin-top:16px"><div class="card"><h3>${ico('chart')} RAI de cada mês</h3>${plBars(GL_MES.map(m=>m.slice(0,3)),anos.map((a,i)=>({n:a,c:cor[i],v:GL_MES.map((x,mi)=>mi<R[a].ult?R[a].mes[mi].rai:null)})),{w:640})}</div>
+   <div class="card"><h3>${ico('chart')} RAI acumulado</h3>${plLines(GL_MES.map(m=>m.slice(0,3)),anos.map((a,i)=>({n:a,c:cor[i],v:raiCum[i],w:a===ano?3:2})),{w:640})}</div></div>
+  <div class="card" style="margin-top:16px"><h3>${ico('layers')} RAI mensal ${ano} — resultado antes de impostos</h3><div class="tbl-wrap" style="max-height:none"><table class="t"><thead><tr><th>Mês</th><th class="num">Vendas</th><th class="num">CMVMC</th><th class="num">Margem bruta</th><th class="num">MB %</th><th class="num">FSE</th><th class="num">Pessoal</th><th class="num">Outros (líq.)</th><th class="num">EBITDA</th><th class="num">EBITDA %</th><th class="num">Amortiz.</th><th class="num">Juros (líq.)</th><th class="num">RAI</th><th class="num">RAI acum.</th>${Xp?`<th class="num">RAI acum. ${+ano-1}</th><th class="num">Var.</th>`:''}</tr></thead><tbody>
+   ${X.mes.map((o,i)=>{ const a=X.ac[i], ap=Xp&&i<Xp.ult?Xp.ac[i]:null; const q=ap?plVar(a.rai,ap.rai):null; const est=!['saft','manual'].includes(o.oC)?` title="CMVMC: ${esc(RAI_ORG[o.oC])}"`:'';
+     return `<tr><td><b>${GL_MES[o.m-1]}</b>${est?' <span class="hint">*</span>':''}${o.oA==='duod'?' <span class="hint">ª</span>':''}</td><td class="num">${n2(o.vnd)}</td><td class="num"${est}>${n2(o.cmv)}</td><td class="num">${n2(o.mb)}</td><td class="num">${o.vnd?plPct(o.mb/o.vnd):'—'}</td><td class="num">${n2(o.fse)}</td><td class="num">${n2(o.pes)}</td><td class="num">${n2(o.out)}</td><td class="num"><b>${n2(o.ebitda)}</b></td><td class="num">${o.vnd?plPct(o.ebitda/o.vnd):'—'}</td><td class="num">${n2(o.dep)}</td><td class="num">${n2(o.jur)}</td><td class="num ${o.rai<0?'st-crit':''}"><b>${n2(o.rai)}</b></td><td class="num"><b>${n2(a.rai)}</b></td>${Xp?`<td class="num">${ap?n2(ap.rai):'—'}</td><td class="num ${q==null?'':q>=0?'st-ok':'st-crit'}">${q==null?'—':(q>=0?'+':'')+plPct(q)}</td>`:''}</tr>`; }).join('')}</tbody>
+   <tfoot><tr><td>Total</td><td class="num">${n2(tot.vnd)}</td><td class="num">${n2(tot.cmv)}</td><td class="num">${n2(tot.mb)}</td><td class="num">${tot.vnd?plPct(tot.mb/tot.vnd):'—'}</td><td class="num">${n2(tot.fse)}</td><td class="num">${n2(tot.pes)}</td><td class="num">${n2(tot.out)}</td><td class="num">${n2(tot.ebitda)}</td><td class="num">${tot.vnd?plPct(tot.ebitda/tot.vnd):'—'}</td><td class="num">${n2(tot.dep)}</td><td class="num">${n2(tot.jur)}</td><td class="num">${n2(tot.rai)}</td><td class="num">${n2(tot.rai)}</td>${Xp?`<td class="num">${totp?n2(totp.rai):'—'}</td><td></td>`:''}</tr></tfoot></table></div>
+   <p class="hint" style="margin-top:8px">* CMVMC estimado (sem inventário nesse mês) · ª amortizações em duodécimos. «Outros (líq.)» = outros gastos, imparidades e provisões menos outros rendimentos e subsídios. Em dezembro entram as regularizações de fim de ano: se o CMVMC ou as amortizações forem lançados no fecho, a diferença face às estimativas fica nesse mês.</p></div>
+  <div class="card" style="margin-top:16px"><h3>${ico('layers')} Mesmo mês em todos os anos — RAI</h3><div class="tbl-wrap" style="max-height:none"><table class="t"><thead><tr><th>Mês</th>${anos.map(a=>`<th class="num">${a}</th>`).join('')}</tr></thead><tbody>${GL_MES.map((nm,mi)=>`<tr><td><b>${nm}</b></td>${anos.map(a=>{ const o=R[a].mes[mi]; return `<td class="num ${o&&o.rai<0?'st-crit':''}">${o?n2(o.rai):'—'}</td>`; }).join('')}</tr>`).join('')}</tbody></table></div></div>`;
+  $('#raA').onchange=e=>{ S.rai.ano=e.target.value; plTabRai(el,C); }; $('#raM').onchange=e=>{ S.rai.met=e.target.value; plTabRai(el,C); };
+  $('#raP').onclick=()=>raiPdf(C,R,ano); $('#raX').onclick=()=>raiXlsx(C,R); }
+
+function raiPdf(C,R,ano){ const X=R[ano], Xp=R[String(+ano-1)]; const doc=pdfNew('RAI Mensal','l'); if(!doc) return; const W=doc.internal.pageSize.getWidth(); const anos=C.A.map(z=>z.ano); const cor=PL_PDFC.slice(PL_PDFC.length-anos.length);
+  let y=26; doc.setFont('helvetica','bold'); doc.setFontSize(16); doc.setTextColor(...PC.ink); doc.text(T(`${C.empresa} — RAI mensal ${ano}`),12,y); y+=6; doc.setFont('helvetica','normal'); y+=1;
+  y=pdfP(doc,y,`NIF ${C.nif}  ·  Resultado antes de impostos, mês a mês  ·  CMVMC: ${RAI_ORG[X.mbOrg]}${X.mbRef!=null?' ('+plPct(X.mbRef)+' de margem bruta)':''}  ·  amortizações: ${X.amOrg?'as '+RAI_AM[X.amOrg]+' em duodécimos':'só as lançadas'}`,9,PC.ink); y+=2;
+  const t=X.ac[X.ult-1], tp=Xp&&Xp.ult>=X.ult?Xp.ac[X.ult-1]:null; const dq=(a,b)=>{ const q=plVar(a,b); return q==null?'':(q>=0?'+':'')+plPct(q)+' vs '+(+ano-1); };
+  y=kpiBoxes(doc,y,[{l:'Vendas acumuladas',v:eur(t.vnd),d:tp?dq(t.vnd,tp.vnd):''},{l:'EBITDA acumulado',v:eur(t.ebitda),d:tp?dq(t.ebitda,tp.ebitda):''},{l:'RAI acumulado',v:eur(t.rai),d:tp?dq(t.rai,tp.rai):'',c:t.rai<0?PC.crit:PC.ok}],3);
+  y=pdfH(doc,y,'RAI de cada mês'); plPdfBars(doc,30,y+10,W-44,34,GL_MES.map(m=>m.slice(0,3)),anos.map((a,i)=>({n:a,c:cor[i],v:GL_MES.map((x,mi)=>mi<R[a].ult?R[a].mes[mi].rai:null)}))); y+=60;
+  if(anos.length>1){ y=pdfH(doc,y,'Mesmo mês em todos os anos — RAI'); y=pdfTable(doc,y,['Mês',...anos],GL_MES.map((nm,mi)=>[{content:nm,styles:{fontStyle:'bold'}},...anos.map(a=>{ const o=R[a].mes[mi]; return {content:o?n2(o.rai):'—',styles:{halign:'right',textColor:o&&o.rai<0?PC.crit:PC.ink}}; })]),{styles:{fontSize:6.8,cellPadding:0.7}}); }
+  doc.addPage(); y=26; y=pdfH(doc,y,`Demonstração mensal ${ano}`);
+  y=pdfTable(doc,y,['Mês','Vendas','CMVMC','Margem bruta','MB %','FSE','Pessoal','Outros','EBITDA','Amortiz.','Juros','RAI','RAI acum.'],X.mes.map((o,i)=>[{content:GL_MES[o.m-1]+(['saft','manual'].includes(o.oC)?'':' *'),styles:{fontStyle:'bold'}},n2(o.vnd),n2(o.cmv),n2(o.mb),o.vnd?plPct(o.mb/o.vnd):'',n2(o.fse),n2(o.pes),n2(o.out),{content:n2(o.ebitda),styles:{fontStyle:'bold'}},n2(o.dep),n2(o.jur),{content:n2(o.rai),styles:{fontStyle:'bold',textColor:o.rai<0?PC.crit:PC.ink}},{content:n2(X.ac[i].rai),styles:{fontStyle:'bold'}}]),
+    {foot:[['Total',n2(t.vnd),n2(t.cmv),n2(t.mb),t.vnd?plPct(t.mb/t.vnd):'',n2(t.fse),n2(t.pes),n2(t.out),n2(t.ebitda),n2(t.dep),n2(t.jur),n2(t.rai),'']],styles:{fontSize:7.6,cellPadding:1.3,halign:'right'},headStyles:{halign:'right'},columnStyles:{0:{halign:'left',cellWidth:24}},didParseCell:d=>{ if(d.section==='head'&&d.column.index===0) d.cell.styles.halign='left'; }});
+  y=pdfP(doc,y,'* CMVMC estimado nesse mês (sem inventário). Outros = outros gastos, imparidades e provisões menos outros rendimentos e subsídios. As regularizações de fim de ano entram em dezembro.',7.5,PC.mut);
+  pdfFrame(doc,`${C.empresa}  ·  NIF ${C.nif}  ·  RAI mensal ${ano}`); doc.save(`AuditNux_RAI_mensal_${glSafe(C.empresa)}_${ano}.pdf`); }
+
+async function raiXlsx(C,R){ let XL; try{ XL=await xlsxLib(); }catch(e){ return toast(esc(e.message),'err'); } const wb=XL.utils.book_new(); const anos=C.A.map(z=>z.ano);
+  for(const a of anos){ const X=R[a]; const aoa=[[`RAI mensal ${a} — ${C.empresa} (NIF ${C.nif})`],[`CMVMC: ${RAI_ORG[X.mbOrg]}${X.mbRef!=null?' ('+plPct(X.mbRef)+')':''} · amortizações: ${X.amOrg?'as '+RAI_AM[X.amOrg]+' em duodécimos':'só as lançadas'} · gerado pelo AuditNux em ${nowTxt()}`],[],
+      ['Mês','Vendas','CMVMC','Margem bruta','Margem bruta %','FSE','Pessoal','Outros (líq.)','EBITDA','EBITDA %','Amortizações','Juros (líq.)','RAI','RAI acumulado','Origem do CMVMC','Origem das amortizações']];
+    X.mes.forEach((o,i)=>aoa.push([GL_MES[o.m-1],o.vnd,o.cmv,o.mb,o.vnd?r2(o.mb/o.vnd*10000)/10000:'',o.fse,o.pes,o.out,o.ebitda,o.vnd?r2(o.ebitda/o.vnd*10000)/10000:'',o.dep,o.jur,o.rai,X.ac[i].rai,RAI_ORG[o.oC],RAI_ORG[o.oA]]));
+    const ws=XL.utils.aoa_to_sheet(aoa); ws['!cols']=[14,14,14,14,12,14,14,14,14,10,14,14,14,14,24,20].map(w=>({wch:w}));
+    for(const ad in ws){ if(ad[0]==='!') continue; const c=ws[ad]; if(c.t!=='n') continue; const col=XL.utils.decode_cell(ad).c; c.z=col===4||col===9?'0.0%':'#,##0.00'; }
+    XL.utils.book_append_sheet(wb,ws,'RAI '+a); }
+  const cmp=[[`RAI de cada mês — ${C.empresa}`],[],['Mês',...anos]]; GL_MES.forEach((nm,mi)=>cmp.push([nm,...anos.map(a=>{ const o=R[a].mes[mi]; return o?o.rai:''; })]));
+  const ws=XL.utils.aoa_to_sheet(cmp); ws['!cols']=[14,...anos.map(()=>16)].map(w=>({wch:w})); for(const ad in ws){ if(ad[0]!=='!'&&ws[ad].t==='n') ws[ad].z='#,##0.00'; } XL.utils.book_append_sheet(wb,ws,'Comparativo');
+  const out=XL.write(wb,{bookType:'xlsx',type:'array'}); download(new Blob([out],{type:'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'}),`RAI_mensal_${glSafe(C.empresa)}_${anos[0]}-${anos[anos.length-1]}.xlsx`); toast(`${ico('check')} RAI mensal exportado`,'ok'); }
+
+/* ---------- SIMULADOR ---------- */
+const SIM_F=[['v','Vendas','%'],['mb','Margem bruta','p.p.'],['fse','FSE','%'],['pes','Gastos com pessoal','%'],['out','Outros gastos (líq.)','%'],['dep','Amortizações','%'],['jur','Juros','%']];
+function simNovo(){ return {proj:1,obj:'',sc:[{n:'Pessimista',v:-10,mb:-1,fse:0,pes:3,out:0,dep:0,jur:0},{n:'O meu cenário',v:0,mb:0,fse:0,pes:0,out:0,dep:0,jur:0},{n:'Otimista',v:10,mb:1,fse:3,pes:3,out:0,dep:0,jur:0}]}; }
+function simBase(C){ const L=C.A[C.A.length-1], D=L.D; let f=1, fTxt=`${plPerTxt(C)} de ${L.ano}`;
+  if(S.sim.proj&&L.to<12){ const Yp=C.Ys[String(+L.ano-1)]; let ok=false;
+    if(Yp&&(Yp.maxP||0)>=12){ const full=glMonthly(Yp,1,12).reduce((s,m)=>s+m.v,0), ytd=glMonthly(Yp,1,L.to).reduce((s,m)=>s+m.v,0); if(ytd>0&&full>0){ f=full/ytd; ok=true; fTxt=`ano ${L.ano} projetado com a sazonalidade de ${Yp.ano} (janeiro a ${plMes(L.to)} = ${plPct(ytd/full)} do ano)`; } }
+    if(!ok){ f=12/L.to; fTxt=`ano ${L.ano} projetado em duodécimos (${L.to} meses × 12/${L.to})`; } }
+  const vnd=D.vnd*f, cmv=D.cmv*f, fse=D.fse*f, pes=D.pes*f, ebitda=D['=ebitda']*f; const out=vnd-cmv-fse-pes-ebitda;
+  return {L,f,fTxt,vnd,cmv,fse,pes,out,dep:D.dep*f,jur:(D.jur-D.jo)*f,cp:L.Bl.v['=cp'],at:L.Bl.v['=at'],rl0:L.r.resultadoLiquidoFinal*f,
+    acr:(L.r.totalAcrescimos-L.r.totalDeducoes)*f,aut:L.r.totalAutonomas*f,P:L.ap.parametros}; }
+function simCalc(B,s){ const pc=k=>1+(+s[k]||0)/100; const vnd=B.vnd*pc('v'); const mb0=B.vnd?(B.vnd-B.cmv)/B.vnd:0; const mbP=mb0+(+s.mb||0)/100; const cmv=vnd*(1-mbP);
+  const fse=B.fse*pc('fse'), pes=B.pes*pc('pes'), out=B.out*pc('out'), dep=B.dep*pc('dep'), jur=B.jur*pc('jur'); const ebitda=vnd-cmv-fse-pes-out, ebit=ebitda-dep, rai=ebit-jur;
+  const P=B.P; const lt=rai+B.acr; const mc=Math.max(0,lt); const irc=apIRC(mc,{isPME:!!P.isPME,taxaPME:apRate(P.taxaPME),taxaGeral:apRate(P.taxaGeral),limiarPME:+P.limiarPME||50000});
+  const der=(P.derramaBase==='lucroTributavel'?Math.max(0,lt):mc)*apRate(P.derramaMun), de=apDerramaEst(Math.max(0,lt)); const imp=irc+der+de+B.aut; const rl=rai-imp;
+  const fixos=fse+pes+out+dep+jur; const pc0=mbP>0?fixos/mbP:null; const cp=B.cp+(rl-B.rl0), at=B.at+(rl-B.rl0);
+  return {vnd,cmv,mb:vnd-cmv,mbP,fse,pes,out,ebitda,ebitdaP:vnd?ebitda/vnd:null,dep,ebit,jur,rai,lt,irc,der:der+de,aut:B.aut,imp,rl,rlP:vnd?rl/vnd:null,pcrit:pc0,mseg:pc0!=null&&vnd?(vnd-pc0)/vnd:null,cp,aut2:at?cp/at:null,roe:cp>0?rl/cp:null,fixos}; }
+function simLinhas(){ return [['vnd','Volume de negócios','eur',1],['mb','Margem bruta','eur'],['mbP','Margem bruta %','pct'],['fse','FSE','eur'],['pes','Gastos com pessoal','eur'],['out','Outros gastos (líq.)','eur'],['ebitda','EBITDA','eur',1],['ebitdaP','Margem EBITDA','pct'],['dep','Amortizações','eur'],['jur','Juros (líq.)','eur'],['rai','Resultado antes de impostos','eur',1],['imp','Imposto estimado (IRC, derramas, autónomas)','eur'],['rl','Resultado líquido','eur',1],['rlP','Margem líquida','pct'],['pcrit','Ponto crítico de vendas (RAI = 0)','eur',1],['mseg','Margem de segurança','pct'],['aut2','Autonomia financeira','pct'],['roe','Rendibilidade do capital próprio','pct']]; }
+function plTabSim(el,C){ if(!S.sim||S.sim.nif!==C.nif){ S.sim=simNovo(); S.sim.nif=C.nif; } const B=simBase(C); const base=simCalc(B,{}); const R=S.sim.sc.map(s=>simCalc(B,s)); const cor=['#64748B','#F59E0B','#2563EB','#22C55E'];
+  const obj=plNum(String(S.sim.obj).replace(/\s/g,'').replace(',','.')); const necess=r=>obj!=null&&r.mbP>0?(r.fixos+obj)/r.mbP:null;
+  const inp=(i,k,v)=>`<input class="inp mono" data-sc="${i}|${k}" value="${String(v).replace('.',',')}" style="width:74px;text-align:right">`;
+  el.innerHTML=`<div class="card"><div class="toolbar" style="margin:0;flex-wrap:wrap"><div class="fld">Base da simulação<div class="row" style="gap:4px;margin-top:2px"><button class="btn sm ${S.sim.proj?'pri':''}" data-sp="1">Ano projetado</button><button class="btn sm ${S.sim.proj?'':'pri'}" data-sp="0">Só o período</button></div></div>
+     <label class="fld">Objetivo de RAI (€)<input class="inp mono" id="smO" style="width:140px" value="${esc(S.sim.obj||'')}" placeholder="ex.: 100000"></label>
+     <span class="sp"></span><div class="row" style="gap:6px;margin-top:14px"><button class="btn sm" id="smR">${ico('undo')} Repor cenários</button><button class="btn sm gold" id="smP">${ico('pdf')} Simulação em PDF</button><button class="btn sm" id="smX">${ico('down')} Excel</button></div></div>
+     <p class="hint" style="margin:10px 0 0">Base: <b>${esc(B.fTxt)}</b>. Existências, amortizações e imposto como em «Pressupostos por ano». Os valores abaixo são variações face à base: % para valores, pontos percentuais (p.p.) para a margem bruta.</p></div>
+  <div class="card" style="margin-top:16px"><h3>${ico('wrench')} Pressupostos dos cenários</h3><div class="tbl-wrap" style="max-height:none"><table class="t"><thead><tr><th>Variação</th>${S.sim.sc.map((s,i)=>`<th class="num"><input class="inp" data-sn="${i}" value="${esc(s.n)}" style="width:150px;text-align:right;font-weight:700"></th>`).join('')}</tr></thead><tbody>
+   ${SIM_F.map(([k,l,u])=>`<tr><td><b>${l}</b> <span class="hint">(${u})</span></td>${S.sim.sc.map((s,i)=>`<td class="num">${inp(i,k,s[k])}</td>`).join('')}</tr>`).join('')}</tbody></table></div>
+   <div class="row" style="justify-content:flex-end;margin-top:10px"><button class="btn pri" id="smC">${ico('check')} Calcular</button></div></div>
+  <div class="grid g2" style="margin-top:16px"><div class="card"><h3>${ico('chart')} Resultado em cada cenário</h3>${plBars(['EBITDA','RAI','Resultado líquido'],[{n:'Base',c:cor[0],v:[base.ebitda,base.rai,base.rl]},...R.map((r,i)=>({n:S.sim.sc[i].n,c:cor[i+1],v:[r.ebitda,r.rai,r.rl]}))],{lab:0,w:640})}</div>
+   <div class="card"><h3>${ico('eye')} Leitura</h3>${R.map((r,i)=>`<p style="margin:0 0 9px;line-height:1.55"><b>${esc(S.sim.sc[i].n)}:</b> resultado líquido de <b>${eur(r.rl)}</b> (${r.rl>=base.rl?'+':''}${eur(r.rl-base.rl)} face à base)${r.pcrit!=null?`; o ponto crítico fica em <b>${eur(r.pcrit)}</b> de vendas${r.mseg!=null?` (margem de segurança de ${plPct(r.mseg)})`:''}`:''}${necess(r)!=null?`; para um RAI de ${eur(obj)} são precisas vendas de <b>${eur(necess(r))}</b>`:''}.</p>`).join('')}
+     <p class="hint">Ponto crítico: vendas em que o RAI é zero, considerando o CMVMC como custo variável e os restantes gastos como fixos. Imposto com as taxas e a derrama do ano; tributações autónomas mantidas.</p></div></div>
+  <div class="card" style="margin-top:16px"><h3>${ico('layers')} Comparação dos cenários</h3><div class="tbl-wrap" style="max-height:none"><table class="t"><thead><tr><th>Indicador</th><th class="num">Base</th>${S.sim.sc.map(s=>`<th class="num">${esc(s.n)}</th><th class="num">Var.</th>`).join('')}</tr></thead><tbody>
+   ${simLinhas().map(([k,l,f,b])=>`<tr${b?' class="glagg"':''}><td>${b?'<b>'+l+'</b>':l}</td><td class="num">${b?'<b>':''}${plFmt(f,base[k])}${b?'</b>':''}</td>${R.map(r=>{ const d=f==='pct'?(r[k]!=null&&base[k]!=null?((r[k]-base[k])*100).toFixed(1).replace('.',',')+' p.p.':''):(base[k]!=null&&r[k]!=null?(r[k]-base[k]>=0?'+':'')+n2(r[k]-base[k]):''); return `<td class="num">${b?'<b>':''}${plFmt(f,r[k])}${b?'</b>':''}</td><td class="num hint">${d}</td>`; }).join('')}</tr>`).join('')}
+   ${obj!=null?`<tr class="glagg"><td><b>Vendas necessárias para RAI de ${eur(obj)}</b></td><td class="num"><b>${plE(necess(base))}</b></td>${R.map(r=>`<td class="num"><b>${plE(necess(r))}</b></td><td></td>`).join('')}</tr>`:''}</tbody></table></div></div>`;
+  const ler=()=>{ $$('[data-sc]',el).forEach(i=>{ const [ix,k]=i.dataset.sc.split('|'); const v=parseFloat(i.value.replace(/\s/g,'').replace(',','.')); S.sim.sc[+ix][k]=isNaN(v)?0:v; }); $$('[data-sn]',el).forEach(i=>{ S.sim.sc[+i.dataset.sn].n=i.value.trim()||('Cenário '+(+i.dataset.sn+1)); }); S.sim.obj=$('#smO').value.trim(); };
+  const re=()=>{ ler(); plTabSim(el,C); };
+  $('#smC').onclick=re; $$('[data-sc],[data-sn],#smO',el).forEach(i=>i.addEventListener('keydown',e=>{ if(e.key==='Enter') re(); }));
+  $$('[data-sp]',el).forEach(b=>b.onclick=()=>{ ler(); S.sim.proj=+b.dataset.sp; plTabSim(el,C); });
+  $('#smR').onclick=()=>{ const n=S.sim.nif; S.sim=simNovo(); S.sim.nif=n; plTabSim(el,C); };
+  $('#smP').onclick=()=>{ ler(); simPdf(C); }; $('#smX').onclick=()=>{ ler(); simXlsx(C); }; }
+
+function simPdf(C){ const B=simBase(C), base=simCalc(B,{}), R=S.sim.sc.map(s=>simCalc(B,s)); const doc=pdfNew('Simulação de Resultados'); if(!doc) return; const W=doc.internal.pageSize.getWidth();
+  let y=26; doc.setFont('helvetica','bold'); doc.setFontSize(16); doc.setTextColor(...PC.ink); doc.text(T(`${C.empresa} — simulação de resultados`),12,y); y+=6; doc.setFont('helvetica','normal'); doc.setFontSize(9); doc.text(T(`NIF ${C.nif}  ·  Base: ${B.fTxt}`),12,y); y+=8;
+  y=pdfH(doc,y,'Pressupostos dos cenários'); y=pdfTable(doc,y,['Variação face à base',...S.sim.sc.map(s=>s.n)],SIM_F.map(([k,l,u])=>[{content:`${l} (${u})`,styles:{fontStyle:'bold'}},...S.sim.sc.map(s=>({content:(s[k]>0?'+':'')+String(s[k]).replace('.',','),styles:{halign:'right'}}))]),{});
+  y=pdfH(doc,y,'Resultado em cada cenário'); plPdfBars(doc,30,y+10,W-44,44,['EBITDA','RAI','Resultado líquido'],[{n:'Base',c:[148,163,184],v:[base.ebitda,base.rai,base.rl]},...R.map((r,i)=>({n:S.sim.sc[i].n,c:[[202,138,4],[37,99,235],[22,130,60]][i]||[8,145,178],v:[r.ebitda,r.rai,r.rl]}))]); y+=64;
+  y=pdfH(doc,y,'Comparação dos cenários'); y=pdfTable(doc,y,['Indicador','Base',...S.sim.sc.map(s=>s.n)],simLinhas().map(([k,l,f,b])=>[{content:l,styles:{fontStyle:b?'bold':'normal'}},{content:plFmt(f,base[k]).replace(/−/g,'-'),styles:{halign:'right',fontStyle:b?'bold':'normal'}},...R.map(r=>({content:plFmt(f,r[k]).replace(/−/g,'-'),styles:{halign:'right',fontStyle:b?'bold':'normal'}}))]),{styles:{fontSize:7.4}});
+  y=pdfP(doc,y,'Simulação de apoio à decisão. Ponto crítico: vendas em que o RAI é zero, com o CMVMC como custo variável e os restantes gastos como fixos. Imposto estimado com as taxas do ano, a derrama da empresa e as tributações autónomas mantidas. Não substitui um orçamento nem o apuramento definitivo do imposto.',7.5,PC.mut);
+  pdfFrame(doc,`${C.empresa}  ·  NIF ${C.nif}  ·  simulação de resultados`); doc.save(`AuditNux_Simulacao_${glSafe(C.empresa)}.pdf`); }
+async function simXlsx(C){ let XL; try{ XL=await xlsxLib(); }catch(e){ return toast(esc(e.message),'err'); } const B=simBase(C), base=simCalc(B,{}), R=S.sim.sc.map(s=>simCalc(B,s));
+  const aoa=[[`Simulação de resultados — ${C.empresa} (NIF ${C.nif})`],[`Base: ${B.fTxt} · gerado pelo AuditNux em ${nowTxt()}`],[],['Pressupostos (variação face à base)',...S.sim.sc.map(s=>s.n)],...SIM_F.map(([k,l,u])=>[`${l} (${u})`,...S.sim.sc.map(s=>+s[k]||0)]),[],['Indicador','Base',...S.sim.sc.map(s=>s.n)]];
+  const pctRows=new Set(); simLinhas().forEach(([k,l,f])=>{ aoa.push([l,base[k]==null?'':r2(base[k]*(f==='pct'?10000:100))/(f==='pct'?10000:100),...R.map(r=>r[k]==null?'':r2(r[k]*(f==='pct'?10000:100))/(f==='pct'?10000:100))]); if(f==='pct') pctRows.add(aoa.length-1); });
+  const ws=XL.utils.aoa_to_sheet(aoa); ws['!cols']=[46,18,18,18,18].map(w=>({wch:w})); for(const ad in ws){ if(ad[0]==='!') continue; const c=ws[ad]; if(c.t!=='n') continue; const r=XL.utils.decode_cell(ad).r; c.z=pctRows.has(r)?'0.0%':r<12?'0.0':'#,##0.00'; }
+  const wb=XL.utils.book_new(); XL.utils.book_append_sheet(wb,ws,'Simulação'); const out=XL.write(wb,{bookType:'xlsx',type:'array'}); download(new Blob([out],{type:'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'}),`Simulacao_${glSafe(C.empresa)}.xlsx`); toast(`${ico('check')} Simulação exportada`,'ok'); }
+
+/* ---------- ligação aos separadores ---------- */
+const _rPluriRai=RENDER.plurianual; RENDER.plurianual=async function(){ await _rPluriRai.apply(this,arguments); const U=S.pl; if(U.tab!=='rai'&&U.tab!=='sim') return; const body=$('#plBody'); const C=S.plC; if(!body||!C||!C.A||!C.A.length) return;
+  body.innerHTML=`<div class="card"><div class="empty">${ico('chart')} A calcular…</div></div>`; try{ if(U.tab==='rai') await plTabRai(body,C); else plTabSim(body,C); }catch(e){ console.error(e); body.innerHTML=`<div class="card empty">${ico('alert')} Não foi possível calcular: ${esc(e.message)}</div>`; } };
+if(typeof GUIA!=='undefined'){ const c=GUIA.find(x=>x.id==='pluri'); if(c){ c.tp.push(
+  {t:'RAI mensal: resultado de cada mês',q:'Acompanhar o resultado antes de impostos mês a mês e comparar com os anos anteriores.',p:['Abra <b>Análise plurianual</b> e escolha a empresa e os anos.','Clique no separador <b>RAI mensal</b>.','Em <b>Exercício</b> escolha o ano; em <b>CMVMC dos meses sem inventário</b> deixe <b>Automático</b> (usa a margem do próprio ano se estiver fechado, senão a do ano anterior).','Para afinar um mês, indique a existência real em <b>Pressupostos por ano</b> (com o período até esse mês).','<b>RAI mensal em PDF</b> e <b>Excel</b> para entregar ao cliente.'],ir:['plurianual','rai']},
+  {t:'Simulador de resultados («e se…»)',q:'Mostrar ao cliente o efeito de vender mais, aumentar salários ou baixar a margem.',p:['Na <b>Análise plurianual</b>, clique no separador <b>Simulador</b>.','Escolha <b>Ano projetado</b> (recomendado) ou <b>Só o período</b>.','Em cada cenário escreva as variações: % para vendas e gastos, pontos percentuais para a margem bruta. Pode mudar o nome de cada cenário.','Se quiser, escreva um <b>Objetivo de RAI</b> para ver as vendas necessárias.','Clique em <b>Calcular</b>; depois <b>Simulação em PDF</b> ou <b>Excel</b>.'],ir:['plurianual','sim']}); } }
+
+
+/* =========================================================================
+   1.24 — RELATÓRIO MENSAL DE GESTÃO PARA O CLIENTE (2 páginas, impressão forte)
+   O mês e o acumulado face ao ano anterior, gráficos, indicadores com
+   semáforo, pontos de atenção e uma nota do contabilista.
+   ========================================================================= */
+S.relMes={nota:''};
+function relMesAbrir(C){ const L=C.A[C.A.length-1]; const M=Math.min(C.to,L.Y.maxP||12);
+  modal(`${ico('pdf')} Relatório mensal para o cliente`,`<p>${esc(C.empresa)} · <b>${GL_MES[M-1]} de ${L.ano}</b> (mês e acumulado de janeiro a ${plMes(M)}, comparados com ${+L.ano-1}).</p>
+    <p class="hint">Para outro mês, mude «Janeiro a» na barra da Análise plurianual. Existências, amortizações e imposto seguem os «Pressupostos por ano».</p>
+    <label class="fld" style="margin-top:10px">Nota do contabilista para o cliente (opcional)<textarea class="inp" id="rmN" rows="5" style="width:100%;resize:vertical" placeholder="Ex.: O mês fechou acima do previsto. Recomendamos rever os prazos de recebimento dos clientes com saldos acima de 90 dias.">${esc(S.relMes.nota||'')}</textarea></label>`,
+    `<span class="sp"></span><button class="btn" onclick="closeModal()">Cancelar</button><button class="btn gold" id="rmG">${ico('pdf')} Gerar relatório</button>`);
+  $('#rmG').onclick=async()=>{ S.relMes.nota=$('#rmN').value.trim(); closeModal(); try{ await relMesPdf(C); }catch(e){ console.error(e); toast('Não foi possível gerar: '+esc(e.message),'err'); } }; }
+
+async function relMesPdf(C){ const R=await raiTodos(C); const L=C.A[C.A.length-1], P=C.A.length>1?C.A[C.A.length-2]:null; const M=Math.min(C.to,L.Y.maxP||12);
+  const X=R[L.ano], Xp=R[String(+L.ano-1)]; const mes=X.mes[M-1], ac=X.ac[M-1]; const mesp=Xp&&Xp.ult>=M?Xp.mes[M-1]:null, acp=Xp&&Xp.ult>=M?Xp.ac[M-1]:null;
+  const doc=pdfNew('Relatório Mensal de Gestão'); if(!doc) return; const W=doc.internal.pageSize.getWidth(), H=doc.internal.pageSize.getHeight();
+  const dq=(a,b)=>{ const q=plVar(a,b); return q==null?'':(q>=0?'+':'')+plPct(q)+' vs '+(+L.ano-1); };
+  let y=27; doc.setFont('helvetica','bold'); doc.setFontSize(18); doc.setTextColor(...PC.ink); doc.text(T(C.empresa),12,y); y+=7;
+  doc.setFontSize(12); doc.setTextColor(...PC.acc); doc.text(T(`Relatório de gestão — ${GL_MES[M-1]} de ${L.ano}`),12,y); doc.setFont('helvetica','normal'); doc.setFontSize(8.5); doc.setTextColor(...PC.ink); doc.text(T(`NIF ${C.nif}`),W-12,y,{align:'right'}); y+=7;
+  if(S.relMes.nota){ doc.setFillColor(...PC.soft); const ls=doc.splitTextToSize(T(S.relMes.nota),W-34); const hh=ls.length*4.4+9; doc.roundedRect(12,y,W-24,hh,2,2,'F'); doc.setFillColor(...PC.acc); doc.rect(12,y,1.4,hh,'F');
+    doc.setFont('helvetica','bold'); doc.setFontSize(8); doc.text(T('NOTA DO CONTABILISTA'),17,y+5); doc.setFontSize(9.2); doc.text(ls,17,y+10); doc.setFont('helvetica','normal'); y+=hh+5; }
+  doc.setFont('helvetica','bold'); doc.setFontSize(10); doc.text(T(`O mês de ${GL_MES[M-1].toLowerCase()}`),12,y); doc.setFont('helvetica','normal'); y+=3;
+  y=kpiBoxes(doc,y,[{l:'Vendas do mês',v:eur(mes.vnd),d:mesp?dq(mes.vnd,mesp.vnd):''},{l:'EBITDA do mês',v:eur(mes.ebitda),d:mesp?dq(mes.ebitda,mesp.ebitda):''},{l:'RAI do mês',v:eur(mes.rai),d:mesp?dq(mes.rai,mesp.rai):'',c:mes.rai<0?PC.crit:PC.ok}],3);
+  doc.setFont('helvetica','bold'); doc.setFontSize(10); doc.text(T(`Acumulado de janeiro a ${plMes(M)}`),12,y); doc.setFont('helvetica','normal'); y+=3;
+  y=kpiBoxes(doc,y,[{l:'Vendas acumuladas',v:eur(ac.vnd),d:acp?dq(ac.vnd,acp.vnd):''},{l:'Margem bruta',v:plPct(ac.vnd?ac.mb/ac.vnd:null),d:acp&&acp.vnd&&ac.vnd?(raiPP((ac.mb/ac.vnd-acp.mb/acp.vnd)*100)+' p.p. vs '+(+L.ano-1)):''},{l:'RAI acumulado',v:eur(ac.rai),d:acp?dq(ac.rai,acp.rai):'',c:ac.rai<0?PC.crit:PC.ok}],3);
+  const anos=[Xp?String(+L.ano-1):null,L.ano].filter(Boolean); const cor=anos.length>1?[[120,130,145],[8,110,160]]:[[8,110,160]];
+  y=pdfH(doc,y+1,'Vendas de cada mês'); plPdfBars(doc,30,y+9,W-44,34,GL_MES.map(m=>m.slice(0,3)),anos.map((a,i)=>({n:a,c:cor[i],v:GL_MES.map((x,mi)=>mi<R[a].ult?R[a].mes[mi].vnd:null)}))); y+=56;
+  y=pdfH(doc,y,'Resultado (RAI) de cada mês'); plPdfBars(doc,30,y+9,W-44,30,GL_MES.map(m=>m.slice(0,3)),anos.map((a,i)=>({n:a,c:cor[i],v:GL_MES.map((x,mi)=>mi<R[a].ult?R[a].mes[mi].rai:null)}))); y+=52;
+  // página 2
+  doc.addPage(); y=27; y=pdfH(doc,y,'Indicadores-chave');
+  const KI=['mbP','ebitdaP','liqG','aut','endiv','pmr','pmp','dInv','dfl','dflEbitda','cob','z'];
+  const st={ok:'Confortável',warn:'A acompanhar',bad:'Risco'};
+  y=pdfTable(doc,y,['Indicador',P?P.ano+' (mesmo período)':'',L.ano,'Tendência','Situação'].filter((x,i)=>P||i!==1),KI.map(k=>{ const def=PL_RAT.find(d=>d[0]===k); const v=L.X[k], vp=P?P.X[k]:null; const s=plSt(def,v); const t=P?plTend(def,v,vp):'';
+      const row=[{content:def[1],styles:{fontStyle:'bold'}}]; if(P) row.push({content:plFmt(def[3],vp).replace(/−/g,'-'),styles:{halign:'right'}}); row.push({content:plFmt(def[3],v).replace(/−/g,'-'),styles:{halign:'right',fontStyle:'bold'}});
+      row.push({content:t==='▲'?'melhora':t==='▼'?'piora':t==='='?'estável':t==='↑'?'sobe':t==='↓'?'desce':'',styles:{halign:'center',fontStyle:'bold',textColor:t==='▲'?PC.ok:t==='▼'?PC.crit:PC.ink}});
+      row.push({content:st[s]||'—',styles:{fontStyle:'bold',textColor:s==='ok'?PC.ok:s==='bad'?PC.crit:PC.ink}}); return row; }),{styles:{fontSize:8.2,cellPadding:1.8}});
+  const pts=C.aud.filter(i=>i.ano===L.ano&&['crit','err','warn'].includes(i.sev)).slice(0,7);
+  y=pdfH(doc,y,'Pontos de atenção');
+  if(pts.length){ for(const i of pts){ y=plPdfRich(doc,y,`<b>${esc(plTxt(i.t))}.</b> ${esc(plTxt(i.d))}`,8.8,plTxt); } } else y=pdfP(doc,y,'Sem pontos de atenção relevantes no período.',9,PC.ink);
+  y=pdfH(doc,y+2,'Leitura do período'); for(const p of plComentario(C).slice(0,5)) y=plPdfRich(doc,y,p,8.8,plTxt);
+  y=pdfP(doc,y+1,`Bases: SAF-T de contabilidade. Resultados mensais antes de impostos; o custo das mercadorias vendidas dos meses sem inventário segue ${RAI_ORG[X.mbOrg]}${X.mbRef!=null?' ('+plPct(X.mbRef)+' de margem bruta)':''} e as amortizações ainda não lançadas são estimadas em duodécimos. Valores sujeitos ao apuramento final do exercício.`,7.6,PC.mut);
+  if(y>H-45){ doc.addPage(); y=34; } y+=14; doc.setDrawColor(...PC.line); doc.line(W-96,y,W-12,y); doc.setFont('helvetica','bold'); doc.setFontSize(9); doc.setTextColor(...PC.ink); doc.text(T(CFG.responsavel||''),W-54,y+5,{align:'center'}); doc.setFontSize(7.8); doc.text(T(CFG.titulo||''),W-54,y+9.5,{align:'center'}); doc.setFont('helvetica','normal');
+  pdfFrame(doc,`${C.empresa}  ·  NIF ${C.nif}  ·  ${GL_MES[M-1]} de ${L.ano}`); doc.save(`Relatorio_mensal_${glSafe(C.empresa)}_${L.ano}-${String(M).padStart(2,'0')}.pdf`);
+  toast(`${ico('check')} Relatório de ${GL_MES[M-1].toLowerCase()} gerado`,'ok'); }
+
+const _rPluriRel=RENDER.plurianual; RENDER.plurianual=async function(){ await _rPluriRel.apply(this,arguments); const b=$('#plPdf'); if(!b||$('#plRelMes')||!S.plC) return;
+  b.insertAdjacentHTML('beforebegin',`<button class="btn sm gold" id="plRelMes" title="Relatório de gestão de 2 páginas para entregar ao cliente: o mês e o acumulado face ao ano anterior">${ico('pdf')} Relatório do mês</button>`);
+  $('#plRelMes').onclick=()=>relMesAbrir(S.plC); };
+if(typeof GUIA!=='undefined'){ const c=GUIA.find(x=>x.id==='pluri'); if(c) c.tp.push({t:'Relatório mensal para o cliente',q:'Todos os meses, depois de carregar o SAF-T de contabilidade do mês.',p:['Abra <b>Análise plurianual</b>, escolha a empresa e, em <b>Janeiro a</b>, o mês a relatar.','Clique no botão dourado <b>Relatório do mês</b>.','Se quiser, escreva uma <b>Nota do contabilista</b> (aparece em destaque na primeira página).','Clique em <b>Gerar relatório</b>: duas páginas com o mês, o acumulado, gráficos, indicadores com semáforo, pontos de atenção e a sua assinatura.'],ir:['plurianual']}); }
+
+
+/* Existência final estimada pela margem bruta de referência (coerente com o RAI mensal) */
+const _plAnoMb=plAno; plAno=async function(Y,to,par,apIdx,amAnt){ const z=await _plAnoMb.apply(this,arguments); if(!z||z.org.ex!=='est') return z;
+  try{ const own=(Y.maxP||0)>=12?raiRefAno(Y):null; let ref=own&&own.mb!=null?own:null; if(!ref){ const Yp=await glLoad(Y.nif+'_'+(+Y.ano-1)); const r=raiRefAno(Yp); if(r&&r.mb!=null) ref=r; }
+    if(!ref) return z; const E=z.ap.existencias; const ef=Math.max(0,r2(E.aIniciais+E.aCompras-z.D.vnd*(1-ref.mb)));
+    const p2=Object.assign({},par||{},{aF:ef}); const z2=await _plAnoMb.call(this,Y,to,p2,apIdx,amAnt); z2.org.ex='est'; z2.org.exMb=ref.mb; return z2; }catch(e){ console.error(e); return z; } };
 </script>
 </body>
 </html>
