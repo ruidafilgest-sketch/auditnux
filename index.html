@@ -760,7 +760,7 @@ const FIREBASE_CONFIG = {
   messagingSenderId: "11672772536",
   appId: "1:11672772536:web:a31cbf0dc84dc75cfe794d"
 };
-const APP_VERSION='1.25.2';
+const APP_VERSION='1.26.0';
 /* Conta do gabinete (administradora da plataforma). Tem de ser igual ao email nas regras do Firestore. */
 const ADMIN_EMAIL = 'dafilgest.sistemas@gmail.com';
 const PRESET_ADMIN = { gabinete:'Dafilgest — Gabinete de Contabilidade, Unipessoal, Lda.', responsavel:'Rui Gonçalves', titulo:'Contabilista Certificado — Inscrito na OCC 46003', operadores:['Rui','Beatriz','Filipa'] };
@@ -6798,7 +6798,7 @@ plOrgTxt.anRef='da análise guardada do ano'; plOrgCls.anRef='ok';
 async function anRef(nif,ano){ const k=nif+'_'+ano; if(k in S.anRefC) return S.anRefC[k]; let res=null;
   try{ const L=(await apList()).filter(m=>m.nif===nif&&String(m.data||'').slice(0,4)===String(ano)).sort((a,b)=>String(b.data).localeCompare(String(a.data)));
     if(L.length){ const st=await plApLer(L[0].id); if(st){ const ap=apRestore(st); if(ap.accounts.length){ const r=apCalc(ap); const D=apDR(ap.accounts,r); const mA=+String(L[0].data).slice(5,7)||12;
-      const amM=r.amortizacao>0?(r.F.amAp?r.amortizacao/mA:r.amortizacao/12):0; // amortizações indicadas na análise = valor do exercício completo → duodécimos; lançadas no SAF-T = do período
+      const amM=r.amortizacao>0?((r.F.amAp||amBase(ap)==='per')?r.amortizacao/mA:r.amortizacao/12):0; // amortizações indicadas na análise = valor do exercício completo → duodécimos; lançadas no SAF-T = do período
       res={id:L[0].id,data:L[0].data,mA,mb:D.vnd>0?1-r.cmvmc/D.vnd:null,amM,amAnual:r2(amM*12),ef:+ap.existencias.aFinais||0,bf:+ap.existencias.bFinais||0,F:r.F,lbl:'análise guardada de '+apDataPT(L[0].data)}; } } } }
   catch(e){ console.error(e); }
   return S.anRefC[k]=res; }
@@ -6819,6 +6819,33 @@ const _apFromSaftAn=apFromSaft; apFromSaft=async function(nif,ano,to,enc,keep){ 
     if(!F.cevcAp&&!(+E.aFinais)&&A.mb!=null&&!(A.F&&A.F.cevcAp)){ const vnd=apDR(ap.accounts,null).vnd; const ef=Math.max(0,r2(E.aIniciais+E.aCompras-vnd*(1-A.mb))); if(ef>0){ E.aFinais=ef; sug.push('existência final'); } }
     if(sug.length) toast(`${ico('eye')} ${sug.join(' e ')} propostas a partir da ${esc(A.lbl)} (amortizações do exercício completo; existência pela margem bruta dessa análise). Confirme no passo 2.`,'ok'); }
   catch(e){ console.error(e); } return ap; };
+
+/* =========================================================================
+   1.26 — AMORTIZAÇÕES DO EXERCÍCIO NAS ANÁLISES (Demonstrações & IRC)
+   O valor indicado no passo 2 é, por defeito, o das amortizações do
+   EXERCÍCIO COMPLETO: a análise considera os duodécimos até à sua data
+   (outubro = 10/12). Interruptor por análise: «valor do período» para
+   análises em que se indicou só o valor até essa data. Os dados gravados
+   não são alterados — a conversão é feita no cálculo.
+   ========================================================================= */
+const amMes=ap=>{ const m=+String(ap.data||'').slice(5,7); return m>=1&&m<=12?m:12; };
+const amBase=ap=>(ap.existencias&&ap.existencias.amortBase)==='per'?'per':'ex';
+function amConsiderado(ap){ const E=ap.existencias, v=+E.amort||0; return amBase(ap)==='per'?v:r2(v*amMes(ap)/12); }
+const _apCalcAm=apCalc; apCalc=function(ap){ if(ap!==S.ap) return _apCalcAm.apply(this,arguments); const F=apFlags(ap.accounts); const E=ap.existencias;
+  if(F.amAp||amBase(ap)==='per'||amMes(ap)===12||!(+E.amort)) return _apCalcAm.apply(this,arguments);
+  const ap2=Object.assign({},ap,{existencias:Object.assign({},E,{amort:amConsiderado(ap)})}); const r=_apCalcAm.call(this,ap2); r._amExercicio=+E.amort; r._amMeses=amMes(ap); return r; };
+const _apRestoreAm=apRestore; apRestore=function(st){ const ap=_apRestoreAm.apply(this,arguments); const b=st&&st.existencias&&st.existencias.amortBase; if(b) ap.existencias.amortBase=b; ap._antes126=!b; return ap; };
+const _apWarnAm=apWarnings; apWarnings=function(ap,r){ const w=_apWarnAm.apply(this,arguments)||[]; const F=apFlags(ap.accounts); const E=ap.existencias;
+  if(ap===S.ap&&!F.amAp&&+E.amort){ const m=amMes(ap); if(amBase(ap)==='ex'&&m<12) w.push(['info',`Amortizações do exercício: ${eur(+E.amort)} · consideradas ${m}/12 = ${eur(amConsiderado(ap))} (duodécimos até ${apDataPT(ap.data)}).`]);
+    else if(amBase(ap)==='per') w.push(['info',`Amortizações indicadas como valor do período até ${apDataPT(ap.data)}: ${eur(+E.amort)}.`]); }
+  return w; };
+const _apTabExistAm=apTabExist; apTabExist=function(el){ _apTabExistAm.apply(this,arguments); const ap=S.ap, F=apFlags(ap.accounts); if(F.amAp) return;
+  const inp=$('[data-ap="existencias.amort"]',el); if(!inp) return; const card=inp.closest('.card'); const lab=inp.closest('label'); if(lab&&lab.firstChild&&lab.firstChild.nodeType===3) lab.firstChild.textContent=amBase(ap)==='per'?'Amortizações do período':'Amortizações do exercício (ano completo)';
+  const m=amMes(ap); card.insertAdjacentHTML('beforeend',`<div class="row" style="margin-top:12px;gap:10px;flex-wrap:wrap;align-items:center"><label class="fld">O valor indicado é<select class="inp" id="amB"><option value="ex" ${amBase(ap)==='ex'?'selected':''}>do exercício completo (aplicar duodécimos)</option><option value="per" ${amBase(ap)==='per'?'selected':''}>só do período até ${apDataPT(ap.data)}</option></select></label>
+    <span class="chip" style="margin-top:14px">Consideradas nesta análise: <b class="mono" id="amC">${eur(amConsiderado(ap))}</b>${amBase(ap)==='ex'&&m<12?` <span class="hint">(${m}/12)</span>`:''}</span></div>`);
+  $('#amB').onchange=e=>{ ap.existencias.amortBase=e.target.value; RENDER.apuramento(); };
+  inp.addEventListener('input',()=>{ const c=$('#amC'); if(c) c.textContent=eur(amConsiderado(ap)); });
+  if(ap._antes126&&+ap.existencias.amort&&m<12&&amBase(ap)==='ex'&&!ap._avisado126){ ap._avisado126=1; toast(`${ico('alert')} Esta análise foi guardada antes da versão 1.26: as amortizações passam a ser lidas como valor do exercício e consideradas em ${m}/12. Os resultados podem diferir do PDF emitido antes. Se o valor era só do período, escolha «só do período» no passo 2.`,'ok'); } };
 </script>
 </body>
 </html>
