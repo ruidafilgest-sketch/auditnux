@@ -760,7 +760,7 @@ const FIREBASE_CONFIG = {
   messagingSenderId: "11672772536",
   appId: "1:11672772536:web:a31cbf0dc84dc75cfe794d"
 };
-const APP_VERSION='1.24.0';
+const APP_VERSION='1.25.0';
 /* Conta do gabinete (administradora da plataforma). Tem de ser igual ao email nas regras do Firestore. */
 const ADMIN_EMAIL = 'dafilgest.sistemas@gmail.com';
 const PRESET_ADMIN = { gabinete:'Dafilgest — Gabinete de Contabilidade, Unipessoal, Lda.', responsavel:'Rui Gonçalves', titulo:'Contabilista Certificado — Inscrito na OCC 46003', operadores:['Rui','Beatriz','Filipa'] };
@@ -6546,6 +6546,239 @@ const _plAnoMb=plAno; plAno=async function(Y,to,par,apIdx,amAnt){ const z=await 
   try{ const own=(Y.maxP||0)>=12?raiRefAno(Y):null; let ref=own&&own.mb!=null?own:null; if(!ref){ const Yp=await glLoad(Y.nif+'_'+(+Y.ano-1)); const r=raiRefAno(Yp); if(r&&r.mb!=null) ref=r; }
     if(!ref) return z; const E=z.ap.existencias; const ef=Math.max(0,r2(E.aIniciais+E.aCompras-z.D.vnd*(1-ref.mb)));
     const p2=Object.assign({},par||{},{aF:ef}); const z2=await _plAnoMb.call(this,Y,to,p2,apIdx,amAnt); z2.org.ex='est'; z2.org.exMb=ref.mb; return z2; }catch(e){ console.error(e); return z; } };
+
+/* =========================================================================
+   1.25 — INTELIGÊNCIA CRUZADA
+   · Inteligência: análise cruzada de sinais, qualidade dos resultados
+     (lucro × dinheiro), DuPont e ponte de resultados (cascata)
+   · Banca & crédito: simulador de financiamento, DSCR e relatório bancário
+   · Ficha de cada rácio (fórmula, componentes, origem, evolução)
+   · Ficha de cada conta (5 anos, mês a mês, terceiros, alertas)
+   · Ocorrências com estado, nota e responsável (auditoria entre anos e
+     análise cruzada), guardadas para a equipa
+   ========================================================================= */
+(function(){ const i=PL_TABS.findIndex(t=>t[0]==='rac'); PL_TABS.splice(i+1,0,['intel','Inteligência']); const j=PL_TABS.findIndex(t=>t[0]==='sim'); PL_TABS.splice(j+1,0,['banca','Banca & crédito']); })();
+const icV=(a,b)=>plVar(a,b);
+const icPP=v=>{ const x=Math.round(v*1000)/10; return (x>0?'+':'')+(x===0?0:x).toFixed(1).replace('.',',')+' p.p.'; };
+const icP=v=>v==null?'—':(v>=0?'+':'')+plPct(v);
+
+/* ---------- 1. análise cruzada ---------- */
+function icCruzada(C){ const A=C.A; if(A.length<2) return []; const L=A[A.length-1], P=A[A.length-2]; const x=L.X, p=P.X, b=L.Bl.v, bp=P.Bl.v; const out=[];
+  const add=(sev,t,ev,expl,proc)=>out.push({sev,t,ev,expl,proc,ano:L.ano});
+  const gV=icV(x.vn,p.vn), gCli=icV(b.cli,bp.cli), gInv=icV(b.inv,bp.inv), gFin=icV(x.fin,p.fin), gCx=icV(b.cx,bp.cx), gPes=icV(L.D.pes,P.D.pes), gFse=icV(L.D.fse,P.D.fse);
+  const dM=(x.ebitdaP!=null&&p.ebitdaP!=null)?x.ebitdaP-p.ebitdaP:null; const per=`${P.ano} → ${L.ano}`;
+  if(gV!=null&&gCli!=null&&gV>0&&gCli>gV+0.10&&b.cli>Math.max(5000,x.vn*0.05)) add('bad','O crescimento das vendas está a ser financiado pelos clientes',[`Vendas ${icP(gV)}`,`Saldo de clientes ${icP(gCli)}`,`Prazo médio de recebimento ${plD(p.pmr)} → ${plD(x.pmr)}`],'Os clientes crescem mais depressa do que as vendas: a empresa vende mais, mas recebe mais tarde. O crescimento consome tesouraria.','Rever a antiguidade de saldos, os maiores devedores e as condições de pagamento; ponderar imparidades.');
+  if(gV!=null&&gInv!=null&&gInv>(gV>0?gV:0)+0.20&&b.inv>Math.max(5000,x.vn*0.05)) add('warn','Os inventários crescem muito acima da atividade',[`Vendas ${icP(gV)}`,`Inventários ${icP(gInv)}`,`Dias de inventário ${plD(p.dInv)} → ${plD(x.dInv)}`],'Acumulação de stock sem crescimento equivalente das vendas: risco de existências obsoletas ou de valorização incorreta.','Confirmar a contagem física, a valorização e o corte de compras no fecho.');
+  if(gV!=null&&gV>0.05&&dM!=null&&dM<-0.02) add('warn','Cresce em vendas, mas perde rentabilidade',[`Vendas ${icP(gV)}`,`Margem EBITDA ${plPct(p.ebitdaP)} → ${plPct(x.ebitdaP)} (${icPP(dM)})`],'O volume aumenta mas cada euro vendido deixa menos margem: preços pressionados, custos a subir mais depressa ou mistura de produtos menos rentável.','Analisar margem por cliente e por artigo (SAF-T de faturação) e a evolução dos custos diretos.');
+  if(gFin!=null&&gFin>0.15&&(gV==null||gV<0.05)&&x.fin>10000) add('bad','A dívida financeira aumenta sem crescimento da atividade',[`Financiamentos ${eur(p.fin)} → ${eur(x.fin)} (${icP(gFin)})`,`Vendas ${icP(gV)}`],'O endividamento está a financiar perdas, investimento ainda sem retorno ou necessidades de tesouraria — não o crescimento.','Identificar o destino dos financiamentos e a capacidade de reembolso (separador Banca & crédito).');
+  if(gCx!=null&&gCx<-0.25&&gFin!=null&&gFin>0.05) add('warn','A tesouraria desce enquanto a dívida sobe',[`Caixa e depósitos ${icP(gCx)}`,`Financiamentos ${icP(gFin)}`],'A empresa recorre a crédito para manter a tesouraria: sinal de pressão de liquidez.','Elaborar previsão de tesouraria e rever prazos de recebimento e pagamento.');
+  if(p.pmp!=null&&x.pmp!=null&&x.pmp-p.pmp>20&&x.liqG!=null&&p.liqG!=null&&x.liqG<p.liqG) add('warn','Os fornecedores estão a financiar a empresa',[`Prazo médio de pagamento ${plD(p.pmp)} → ${plD(x.pmp)}`,`Liquidez geral ${plX(p.liqG)} → ${plX(x.liqG)}`],'Paga-se mais tarde aos fornecedores ao mesmo tempo que a liquidez desce: pode estar a esconder falta de tesouraria e trazer risco de cortes de crédito comercial.','Verificar saldos vencidos de fornecedores e acordos de pagamento.');
+  if(gV!=null&&gPes!=null&&gPes>gV+0.10&&L.D.pes>0) add('warn','Os gastos com pessoal sobem mais do que as vendas',[`Vendas ${icP(gV)}`,`Gastos com pessoal ${icP(gPes)}`,`Peso nas vendas ${plPct(p.pesP)} → ${plPct(x.pesP)}`],'A produtividade por euro de salário está a descer.','Confirmar admissões, aumentos e especialização de férias e subsídios.');
+  if(gV!=null&&gFse!=null&&gFse>gV+0.15&&L.D.fse>0) add('warn','Os FSE sobem mais do que as vendas',[`Vendas ${icP(gV)}`,`FSE ${icP(gFse)}`],'Gastos de estrutura a crescer acima da atividade.','Ver o separador Variações por conta (classe 62) para identificar as rubricas que mais subiram.');
+  if(x.rl<0&&p.aut!=null&&x.aut!=null&&x.aut<p.aut) add('bad','Prejuízo a corroer os capitais próprios',[`Resultado líquido ${eur(x.rl)}`,`Autonomia financeira ${plPct(p.aut)} → ${plPct(x.aut)}`],'As perdas reduzem a almofada de capitais próprios e a capacidade de obter crédito.','Avaliar o art.º 35.º do CSC e medidas de reforço de capitais (suprimentos, aumento de capital).');
+  const q=icQualidade(L); if(q&&x.rl>0&&q.op<0) add('bad','Lucro que não se transforma em dinheiro',[`Resultado líquido ${eur(x.rl)}`,`Fluxo de caixa operacional ${eur(q.op)}`],'A empresa apresenta lucro, mas a atividade consome dinheiro: típico de crescimento de clientes/inventários ou de resultados com pouca qualidade.','Analisar a variação do fundo de maneio e a cobrança.');
+  if(gV!=null&&gV>0&&dM!=null&&dM>=0.01&&(gFin==null||gFin<=0)) add('ok','Crescimento saudável',[`Vendas ${icP(gV)}`,`Margem EBITDA ${icPP(dM)}`,`Financiamentos ${icP(gFin)}`],'Mais vendas, com melhor margem e sem aumento de dívida.','');
+  if(!out.length) add('ok','Sem sinais cruzados relevantes',[per],'Os principais indicadores evoluem de forma coerente entre si.','');
+  const o={bad:0,warn:1,ok:2}; return out.sort((a,b)=>o[a.sev]-o[b.sev]); }
+
+/* ---------- 2. qualidade dos resultados ---------- */
+function icQualidade(z){ try{ const D=dfcCalc(z.Y,1,z.to,z.enc); const mlb=z.X.mlb; return {op:D.op,inv:D.inv,fin:D.fin,cxI:D.cxI,cxF:D.cxF,dif:D.dif,conv:mlb>0?D.op/mlb:null,acr:z.X.at?(z.X.rl-D.op)/z.X.at:null}; }catch(e){ return null; } }
+
+/* ---------- 3. DuPont ---------- */
+function icDupont(z){ const x=z.X, b=z.Bl.v; if(!(x.vn>0)||!(b['=at']>0)||!(b['=cp']>0)) return null; const m=x.rl/x.vn, r=x.vn/b['=at'], a=b['=at']/b['=cp']; return {m,r,a,roe:m*r*a}; }
+function icDupontEfeitos(P,L){ const p=icDupont(P), l=icDupont(L); if(!p||!l) return null; return {p,l,em:(l.m-p.m)*p.r*p.a,er:l.m*(l.r-p.r)*p.a,ea:l.m*l.r*(l.a-p.a)}; }
+
+/* ---------- 4. ponte de resultados ---------- */
+function icPonte(P,L){ const d=(k)=>L.D[k]-P.D[k]; const mb=(L.D.vnd-L.D.cmv)-(P.D.vnd-P.D.cmv); const out0=z=>(z.D.iinv+z.D.idiv+z.D.prov+z.D.iout+z.D.ogs)-(z.D.sub+z.D.var+z.D.tpe+z.D.jvg+z.D.orr);
+  const st=[{l:'Resultado líquido '+P.ano,v:P.D['=rl'],t:'tot'},{l:'Margem bruta',v:mb},{l:'FSE',v:-d('fse')},{l:'Pessoal',v:-d('pes')},{l:'Outros (líq.)',v:-(out0(L)-out0(P))},{l:'Amortizações',v:-d('dep')},{l:'Juros (líq.)',v:-((L.D.jur-L.D.jo)-(P.D.jur-P.D.jo))},{l:'Imposto',v:-d('imp')},{l:'Resultado líquido '+L.ano,v:L.D['=rl'],t:'tot'}];
+  return st; }
+function icWaterfallSvg(st){ const W=760,h=280,Lm=70,R=10,T=20,B=46; let run=0; const bars=st.map(s=>{ if(s.t==='tot'){ run=s.v; return {...s,a:0,b:s.v}; } const a=run; run+=s.v; return {...s,a,b:run}; });
+  const all=bars.flatMap(b=>[b.a,b.b]); const lo=Math.min(0,...all), hi=Math.max(0,...all)||1, sp=(hi-lo)||1; const y=v=>T+(hi-v)/sp*(h-T-B); const bw=(W-Lm-R)/bars.length; let s='';
+  for(let i=0;i<=4;i++){ const v=lo+sp*i/4; s+=`<line x1="${Lm}" x2="${W-R}" y1="${y(v).toFixed(1)}" y2="${y(v).toFixed(1)}" stroke="var(--line)"/><text x="${Lm-6}" y="${(y(v)+3).toFixed(1)}" font-size="9.5" fill="var(--muted)" text-anchor="end">${plK(v)}</text>`; }
+  s+=`<line x1="${Lm}" x2="${W-R}" y1="${y(0).toFixed(1)}" y2="${y(0).toFixed(1)}" stroke="var(--ink2)" stroke-width="1"/>`;
+  bars.forEach((b,i)=>{ const x=Lm+i*bw+bw*0.15, w=bw*0.7; const top=y(Math.max(b.a,b.b)), hh=Math.max(1.5,Math.abs(y(b.a)-y(b.b))); const c=b.t==='tot'?'#2563EB':b.v>=0?'#16A34A':'#DC2626';
+    s+=`<rect x="${x.toFixed(1)}" y="${top.toFixed(1)}" width="${w.toFixed(1)}" height="${hh.toFixed(1)}" rx="2" fill="${c}"><title>${esc(b.l)}: ${eur(b.v)}</title></rect>`;
+    s+=`<text x="${(x+w/2).toFixed(1)}" y="${(top-4).toFixed(1)}" font-size="9.5" font-weight="700" fill="var(--ink2)" text-anchor="middle">${b.t==='tot'?'':(b.v>=0?'+':'')}${plK(b.v)}</text>`;
+    if(i<bars.length-1){ const nx=Lm+(i+1)*bw+bw*0.15; s+=`<line x1="${(x+w).toFixed(1)}" x2="${nx.toFixed(1)}" y1="${y(b.b).toFixed(1)}" y2="${y(b.b).toFixed(1)}" stroke="var(--muted)" stroke-dasharray="3 3"/>`; }
+    const lab=b.l.length>14?b.l.split(' ').reduce((acc,w)=>{ const l=acc[acc.length-1]; if((l+' '+w).trim().length<=14) acc[acc.length-1]=(l+' '+w).trim(); else acc.push(w); return acc; },['']):[b.l];
+    lab.forEach((t,k)=>{ s+=`<text x="${(x+w/2).toFixed(1)}" y="${h-B+14+k*11}" font-size="9.5" fill="var(--ink2)" text-anchor="middle">${esc(t)}</text>`; }); });
+  return `<svg viewBox="0 0 ${W} ${h}" width="100%" style="display:block">${s}</svg>`; }
+
+/* ---------- ocorrências (estado, nota, responsável) ---------- */
+const OC_EST=[['','Por analisar'],['just','Justificada'],['corr','Corrigida'],['pend','Pendente']];
+S.ocC={};
+const ocLs=()=>'auditnux_ocorr_'+(S.ws||'local');
+const ocKey=(ano,t)=>ano+'|'+String(t).replace(/[-+]?\d[\d\s.,]*/g,'#').slice(0,80);
+async function ocLer(nif){ if(S.ocC[nif]) return S.ocC[nif]; let o={}; try{ if(S.cloud.on){ const d=await wsCol('pluriOc').doc(nif).get(); if(d.exists) o=(d.data()||{}).o||{}; } else o=(lsGet(ocLs(),{})||{})[nif]||{}; }catch(e){ console.error(e); } return S.ocC[nif]=o; }
+async function ocGravar(nif){ const o=S.ocC[nif]||{}; try{ if(S.cloud.on) await wsCol('pluriOc').doc(nif).set({nif,o:JSON.parse(JSON.stringify(o)),em:new Date().toISOString()}); else { const a=lsGet(ocLs(),{})||{}; a[nif]=o; localStorage.setItem(ocLs(),JSON.stringify(a)); } return true; }catch(e){ toast('Não foi possível guardar: '+esc(e.message),'err'); return false; } }
+function ocUi(nif,key){ const o=(S.ocC[nif]||{})[key]||{}; return `<div class="row oc" data-ok="${esc(key)}" style="gap:6px;margin-top:6px;flex-wrap:wrap"><select class="inp" data-oe style="width:150px;padding:4px 8px">${OC_EST.map(([k,l])=>`<option value="${k}" ${(o.st||'')===k?'selected':''}>${l}</option>`).join('')}</select><input class="inp" data-on placeholder="Nota (ex.: confirmado com o cliente)" value="${esc(o.nota||'')}" style="flex:1;min-width:220px;padding:4px 8px">${o.por?`<span class="hint">${esc(o.por)} · ${esc((o.em||'').slice(0,10).split('-').reverse().join('/'))}</span>`:''}</div>`; }
+function ocBind(el,nif,after){ $$('.oc',el).forEach(r=>{ const key=r.dataset.ok; const save=async()=>{ const st=$('[data-oe]',r).value, nota=$('[data-on]',r).value.trim(); const m=S.ocC[nif]||(S.ocC[nif]={}); if(!st&&!nota) delete m[key]; else m[key]={st,nota,por:S.oper||'',em:new Date().toISOString()}; if(await ocGravar(nif)){ toast(`${ico('save')} Ocorrência atualizada`,'ok'); if(after) after(); } };
+    $('[data-oe]',r).onchange=save; $('[data-on]',r).onchange=save; }); }
+const ocCls=st=>st==='just'||st==='corr'?'var(--good)':st==='pend'?'var(--warn)':'var(--line2)';
+
+/* ---------- separador Inteligência ---------- */
+async function plTabIntel(el,C){ await ocLer(C.nif); const A=C.A, L=A[A.length-1], P=A.length>1?A[A.length-2]:null; const X=icCruzada(C); const Q=A.map(z=>({z,q:icQualidade(z)})); const DP=P?icDupontEfeitos(P,L):null; const st=P?icPonte(P,L):null;
+  const lab={bad:['Risco','crit'],warn:['Atenção','warn'],ok:['Positivo','good']};
+  el.innerHTML=`<div class="card"><div class="toolbar" style="margin:0"><div><h3 style="margin:0">${ico('eye')} Inteligência financeira · ${esc(plPerTxt(C))}</h3><p class="hint" style="margin:4px 0 0">Sinais cruzados, qualidade dos resultados, decomposição da rendibilidade e ponte de resultados${P?` entre ${P.ano} e ${L.ano}`:''}.</p></div><span class="sp"></span><button class="btn sm gold" id="icP">${ico('pdf')} Relatório de inteligência</button></div></div>
+  ${P?`<div class="card" style="margin-top:16px"><h3>${ico('chart')} Ponte de resultados — o que fez mudar o resultado líquido de ${P.ano} para ${L.ano}</h3>${icWaterfallSvg(st)}<p class="hint" style="margin-top:6px">Verde: contribuiu para aumentar o resultado · vermelho: reduziu-o. Valores de ${esc(plPerTxt(C))}; existências, amortizações e imposto segundo os pressupostos de cada ano.</p></div>`:''}
+  <div class="card" style="margin-top:16px"><h3>${ico('alert')} Análise cruzada — sinais que só aparecem em conjunto</h3>${P?X.map((f,i)=>{ const key=ocKey(L.ano,'x:'+f.t); const o=(S.ocC[C.nif]||{})[key]||{};
+     return `<div style="padding:12px 0;border-bottom:1px solid var(--line);border-left:3px solid ${f.sev==='ok'?'var(--good)':ocCls(o.st)};padding-left:12px"><div class="row" style="gap:10px;align-items:center"><span class="chip" style="border-color:var(--${lab[f.sev][1]})"><b class="st-${lab[f.sev][1]==='good'?'ok':lab[f.sev][1]}">${lab[f.sev][0]}</b></span><b style="font-size:14.5px">${esc(f.t)}</b></div>
+       <div class="row" style="gap:6px;margin-top:8px;flex-wrap:wrap">${f.ev.map(e=>`<span class="chip mono">${esc(e)}</span>`).join('')}</div><p style="margin:8px 0 0;line-height:1.5">${esc(f.expl)}</p>${f.proc?`<p class="hint" style="margin:4px 0 0"><b>Procedimento sugerido:</b> ${esc(f.proc)}</p>`:''}${f.sev!=='ok'?ocUi(C.nif,key):''}</div>`; }).join(''):'<div class="empty">Escolha pelo menos dois exercícios para cruzar sinais.</div>'}</div>
+  <div class="grid g2" style="margin-top:16px"><div class="card"><h3>${ico('layers')} Qualidade dos resultados — lucro × dinheiro</h3><div class="tbl-wrap" style="max-height:none"><table class="t"><thead><tr><th>Indicador</th>${A.map(z=>`<th class="num">${z.ano}</th>`).join('')}</tr></thead><tbody>
+     <tr><td><b>Resultado líquido</b></td>${A.map(z=>`<td class="num">${n2(z.X.rl)}</td>`).join('')}</tr>
+     <tr><td><b>Meios libertos (RL + depreciações)</b></td>${A.map(z=>`<td class="num">${n2(z.X.mlb)}</td>`).join('')}</tr>
+     <tr class="glagg"><td><b>Fluxo de caixa operacional</b></td>${Q.map(({q})=>`<td class="num ${q&&q.op<0?'st-crit':''}"><b>${q?n2(q.op):'—'}</b></td>`).join('')}</tr>
+     <tr><td>Fluxo de investimento</td>${Q.map(({q})=>`<td class="num">${q?n2(q.inv):'—'}</td>`).join('')}</tr>
+     <tr><td>Fluxo de financiamento</td>${Q.map(({q})=>`<td class="num">${q?n2(q.fin):'—'}</td>`).join('')}</tr>
+     <tr><td><b>Conversão em dinheiro</b> <span class="hint">(operacional ÷ meios libertos)</span></td>${Q.map(({q})=>`<td class="num ${q&&q.conv!=null&&q.conv<0.5?'st-warn':''}">${q&&q.conv!=null?plPct(q.conv):'—'}</td>`).join('')}</tr></tbody></table></div>
+     <p class="hint" style="margin-top:8px">Acima de 80% os resultados transformam-se em dinheiro; abaixo de 50% o lucro está preso em clientes, inventários ou outros ativos. Fluxos pelo método indireto, a partir dos saldos.</p></div>
+   <div class="card"><h3>${ico('percent')} Rendibilidade decomposta (DuPont)</h3><div class="tbl-wrap" style="max-height:none"><table class="t"><thead><tr><th>Fator</th>${A.map(z=>`<th class="num">${z.ano}</th>`).join('')}</tr></thead><tbody>
+     <tr><td><b>Margem líquida</b> <span class="hint">RL ÷ vendas</span></td>${A.map(z=>{ const d=icDupont(z); return `<td class="num">${d?plPct(d.m):'—'}</td>`; }).join('')}</tr>
+     <tr><td><b>Rotação do ativo</b> <span class="hint">vendas ÷ ativo</span></td>${A.map(z=>{ const d=icDupont(z); return `<td class="num">${d?plX(d.r)+'×':'—'}</td>`; }).join('')}</tr>
+     <tr><td><b>Alavancagem</b> <span class="hint">ativo ÷ capital próprio</span></td>${A.map(z=>{ const d=icDupont(z); return `<td class="num">${d?plX(d.a)+'×':'—'}</td>`; }).join('')}</tr>
+     <tr class="glagg"><td><b>ROE</b> <span class="hint">produto dos três</span></td>${A.map(z=>{ const d=icDupont(z); return `<td class="num"><b>${d?plPct(d.roe):'—'}</b></td>`; }).join('')}</tr></tbody></table></div>
+     ${DP?`<p style="margin:10px 0 0;line-height:1.55">De ${P.ano} para ${L.ano} o ROE passou de <b>${plPct(DP.p.roe)}</b> para <b>${plPct(DP.l.roe)}</b>: margem <b>${icPP(DP.em)}</b>, rotação do ativo <b>${icPP(DP.er)}</b>, alavancagem <b>${icPP(DP.ea)}</b>. ${Math.abs(DP.ea)>Math.abs(DP.em)+Math.abs(DP.er)?'A variação vem sobretudo do endividamento — rendibilidade com mais risco.':Math.abs(DP.em)>=Math.abs(DP.er)?'A margem foi o fator decisivo.':'A utilização dos ativos foi o fator decisivo.'}</p>`:'<p class="hint" style="margin-top:8px">Decomposição disponível com capital próprio positivo em dois anos.</p>'}</div></div>`;
+  ocBind(el,C.nif,()=>plTabIntel(el,C)); $('#icP').onclick=()=>icPdf(C); }
+
+/* ---------- PDF: cascata e relatório de inteligência ---------- */
+function icPdfWaterfall(doc,x,y,w,h,st){ let run=0; const bars=st.map(s=>{ if(s.t==='tot'){ run=s.v; return {...s,a:0,b:s.v}; } const a=run; run+=s.v; return {...s,a,b:run}; });
+  const all=bars.flatMap(b=>[b.a,b.b]); const lo=Math.min(0,...all), hi=Math.max(0,...all)||1, sp=(hi-lo)||1; const Y=v=>y+(hi-v)/sp*h; const bw=w/bars.length;
+  doc.setLineWidth(0.15); for(let i=0;i<=4;i++){ const v=lo+sp*i/4; doc.setDrawColor(...PC.line); doc.line(x,Y(v),x+w,Y(v)); doc.setFontSize(6); doc.setTextColor(...PC.ink); doc.text(T(plK(v)),x-1.5,Y(v)+1,{align:'right'}); }
+  bars.forEach((b,i)=>{ const bx=x+i*bw+bw*0.15, ww=bw*0.7; const top=Y(Math.max(b.a,b.b)), hh=Math.max(0.4,Math.abs(Y(b.a)-Y(b.b))); doc.setFillColor(...(b.t==='tot'?[37,99,235]:b.v>=0?[22,130,60]:[185,28,28])); doc.rect(bx,top,ww,hh,'F');
+    doc.setFont('helvetica','bold'); doc.setFontSize(6.5); doc.setTextColor(...PC.ink); doc.text(T((b.t==='tot'?'':(b.v>=0?'+':''))+plK(b.v)),bx+ww/2,top-1.5,{align:'center'}); doc.setFont('helvetica','normal');
+    if(i<bars.length-1){ doc.setDrawColor(120,120,120); doc.setLineDashPattern([0.8,0.8],0); doc.line(bx+ww,Y(b.b),x+(i+1)*bw+bw*0.15,Y(b.b)); doc.setLineDashPattern([],0); }
+    doc.setFontSize(6.6); doc.text(doc.splitTextToSize(T(b.l),bw-1),bx+ww/2,y+h+4,{align:'center'}); }); }
+function icPdf(C){ const A=C.A, L=A[A.length-1], P=A.length>1?A[A.length-2]:null; const doc=pdfNew('Relatório de Inteligência Financeira'); if(!doc) return; const W=doc.internal.pageSize.getWidth();
+  let y=27; doc.setFont('helvetica','bold'); doc.setFontSize(17); doc.setTextColor(...PC.ink); doc.text(T(C.empresa),12,y); y+=7; doc.setFontSize(11); doc.setTextColor(...PC.acc); doc.text(T(`Inteligência financeira — ${A.map(z=>z.ano).join(' · ')} · ${plPerTxt(C)}`),12,y); doc.setFont('helvetica','normal'); y+=8;
+  if(P){ y=pdfH(doc,y,`Ponte de resultados de ${P.ano} para ${L.ano}`); icPdfWaterfall(doc,28,y+4,W-40,52,icPonte(P,L)); y+=72; }
+  const X=icCruzada(C); const lab={bad:'RISCO',warn:'ATENÇÃO',ok:'POSITIVO'}; const oc=S.ocC[C.nif]||{};
+  y=pdfH(doc,y,'Análise cruzada'); for(const f of X){ const o=oc[ocKey(L.ano,'x:'+f.t)]||{}; const est=OC_EST.find(e=>e[0]===(o.st||''))[1];
+    y=plPdfRich(doc,y,`<b>${lab[f.sev]} — ${esc(f.t)}.</b> ${esc(f.ev.join(' · '))}. ${esc(f.expl)}${f.proc?' <b>Procedimento:</b> '+esc(f.proc):''}${f.sev!=='ok'?` <b>Estado:</b> ${esc(est)}${o.nota?' — '+esc(o.nota):''}`:''}`,8.6,plTxt); }
+  doc.addPage(); y=27; y=pdfH(doc,y,'Qualidade dos resultados — lucro × dinheiro');
+  y=pdfTable(doc,y,['Indicador',...A.map(z=>z.ano)],[['Resultado líquido',z=>n2(z.X.rl)],['Meios libertos (RL + depreciações)',z=>n2(z.X.mlb)],['Fluxo de caixa operacional',z=>{ const q=icQualidade(z); return q?n2(q.op):'—'; }],['Fluxo de investimento',z=>{ const q=icQualidade(z); return q?n2(q.inv):'—'; }],['Fluxo de financiamento',z=>{ const q=icQualidade(z); return q?n2(q.fin):'—'; }],['Conversão em dinheiro',z=>{ const q=icQualidade(z); return q&&q.conv!=null?plPct(q.conv):'—'; }]].map(([l,f])=>[{content:l,styles:{fontStyle:'bold'}},...A.map(z=>({content:f(z),styles:{halign:'right'}}))]),{});
+  y=pdfH(doc,y,'Rendibilidade decomposta (DuPont)');
+  y=pdfTable(doc,y,['Fator',...A.map(z=>z.ano)],[['Margem líquida',d=>plPct(d.m)],['Rotação do ativo',d=>plX(d.r)+'x'],['Alavancagem (ativo ÷ capital próprio)',d=>plX(d.a)+'x'],['ROE',d=>plPct(d.roe)]].map(([l,f])=>[{content:l,styles:{fontStyle:'bold'}},...A.map(z=>{ const d=icDupont(z); return {content:d?f(d):'—',styles:{halign:'right'}}; })]),{});
+  const DP=P?icDupontEfeitos(P,L):null; if(DP) y=plPdfRich(doc,y,`De ${P.ano} para ${L.ano} o ROE passou de <b>${plPct(DP.p.roe)}</b> para <b>${plPct(DP.l.roe)}</b>: efeito da margem <b>${icPP(DP.em)}</b>, da rotação do ativo <b>${icPP(DP.er)}</b> e da alavancagem <b>${icPP(DP.ea)}</b>.`,9,plTxt);
+  y=pdfP(doc,y+2,'Sinais calculados automaticamente a partir do SAF-T de contabilidade e dos pressupostos indicados. Um sinal não é uma irregularidade: indica uma situação que merece análise e explicação.',7.6,PC.mut);
+  y+=12; doc.setDrawColor(...PC.line); doc.line(W-96,y,W-12,y); doc.setFont('helvetica','bold'); doc.setFontSize(9); doc.text(T(CFG.responsavel||''),W-54,y+5,{align:'center'}); doc.setFontSize(7.8); doc.text(T(CFG.titulo||''),W-54,y+9.5,{align:'center'}); doc.setFont('helvetica','normal');
+  pdfFrame(doc,`${C.empresa}  ·  NIF ${C.nif}  ·  inteligência financeira`); doc.save(`AuditNux_Inteligencia_${glSafe(C.empresa)}.pdf`); }
+
+/* ---------- separador Banca & crédito ---------- */
+S.bc=null;
+function bcNovo(C){ const L=C.A[C.A.length-1]; return {nif:C.nif,m:100000,n:60,tx:5,car:0,tipo:'const',fim:'inv',extra:0,capAtual:r2(Math.max(0,L.X.fin)/5)}; }
+function bcPlano(p){ const M=+p.m||0, n=Math.max(1,+p.n||1), k=Math.min(n-1,Math.max(0,+p.car||0)), i=(+p.tx||0)/100/12; const rows=[]; let sd=M; const nn=n-k; const prest=i>0?M*i/(1-Math.pow(1+i,-nn)):M/nn;
+  for(let t=1;t<=n;t++){ const j=sd*i; let cap=0; if(t>k){ cap=p.tipo==='const'?prest-j:M/nn; } cap=Math.min(cap,sd); sd=r2(sd-cap); rows.push({t,j:r2(j),cap:r2(cap),pr:r2(j+cap),sd}); }
+  const anos=[]; for(let a=0;a*12<n;a++){ const r=rows.slice(a*12,a*12+12); anos.push({a:a+1,j:r2(r.reduce((s,x)=>s+x.j,0)),cap:r2(r.reduce((s,x)=>s+x.cap,0)),pr:r2(r.reduce((s,x)=>s+x.pr,0)),sd:r[r.length-1].sd}); }
+  return {rows,anos,prest:r2(p.tipo==='const'?prest:M/nn+M*i),k}; }
+function bcCalc(C){ const p=S.bc; const save=S.sim; S.sim=Object.assign({},save||{},{proj:1}); let B; try{ B=simBase(C); } finally { S.sim=save; } const base=simCalc(B,{}); const L=C.A[C.A.length-1], b=L.Bl.v, x=L.X;
+  const pl=bcPlano(p); const a1=pl.anos[0]||{j:0,cap:0,pr:0}; const M=+p.m||0, extra=+p.extra||0; const capAt=+p.capAtual||0;
+  const ebitda=base.ebitda, ebitda2=ebitda+extra; const jurA=B.jur, jur2=jurA+a1.j; const servA=jurA+capAt, serv2=servA+a1.pr;
+  const impA=base.imp; const imp2=simCalc(Object.assign({},B,{out:B.out-extra,jur:jur2}),{}).imp; // imposto com o EBITDA adicional e os novos juros
+  const DS1=servA>0?(ebitda-impA)/servA:null, DS2=serv2>0?(ebitda2-imp2)/serv2:null;
+  const AT=b['=at'], CP=b['=cp'], PT=b['=p'], AC=b['=ac'], PC=b['=pc']; const cap12=a1.cap;
+  const dfl1=x.dfl, dfl2=p.fim==='inv'?x.dfl+M:x.dfl; const at2=AT+M, pt2=PT+M; const ac2=p.fim==='tes'?AC+M:AC, pc2=PC+cap12;
+  const ind=[['Dívida financeira líquida','eur',dfl1,dfl2],['Dívida líquida ÷ EBITDA','x',ebitda>0?dfl1/ebitda:null,ebitda2>0?dfl2/ebitda2:null],['Autonomia financeira','pct',AT?CP/AT:null,at2?CP/at2:null],['Endividamento','pct',AT?PT/AT:null,at2?pt2/at2:null],['Liquidez geral','x',PC?AC/PC:null,pc2?ac2/pc2:null],['Cobertura de juros (EBIT ÷ juros)','x',jurA>0?(ebitda-B.dep)/jurA:null,jur2>0?(ebitda2-B.dep)/jur2:null],['Serviço da dívida no 1.º ano','eur',servA,serv2],['DSCR (cobertura do serviço da dívida)','x',DS1,DS2]];
+  const verd=DS2==null?'na':DS2>=1.25?'ok':DS2>=1?'warn':'bad';
+  return {B,base,pl,a1,ebitda,ebitda2,ind,DS1,DS2,verd,servA,serv2}; }
+function plTabBanca(el,C){ if(!S.bc||S.bc.nif!==C.nif) S.bc=bcNovo(C); const p=S.bc; const R=bcCalc(C); const vt={ok:['Capacidade de reembolso confortável','good'],warn:['Capacidade de reembolso justa','warn'],bad:['Capacidade de reembolso insuficiente','crit'],na:['Sem serviço de dívida a avaliar','info']}[R.verd];
+  const fi=(k,l,h,w)=>`<label class="fld">${l}${h?`<span class="hint" style="text-transform:none;letter-spacing:0">${h}</span>`:''}<input class="inp mono" data-bk="${k}" value="${String(p[k]).replace('.',',')}" style="width:${w||130}px;text-align:right"></label>`;
+  el.innerHTML=`<div class="card"><h3>${ico('scale')} Simulador de financiamento</h3><div class="toolbar" style="margin:0;flex-wrap:wrap;gap:14px">${fi('m','Montante (€)')}${fi('n','Prazo (meses)','',90)}${fi('tx','Taxa anual (%)','',90)}${fi('car','Carência (meses)','só juros',90)}
+     <label class="fld">Prestações<select class="inp" data-bk="tipo"><option value="const" ${p.tipo==='const'?'selected':''}>Constantes</option><option value="cap" ${p.tipo==='cap'?'selected':''}>Capital constante</option></select></label>
+     <label class="fld">Finalidade<select class="inp" data-bk="fim"><option value="inv" ${p.fim==='inv'?'selected':''}>Investimento</option><option value="tes" ${p.fim==='tes'?'selected':''}>Tesouraria</option></select></label>
+     ${fi('extra','EBITDA adicional (€/ano)','retorno esperado')}${fi('capAtual','Capital da dívida atual (€/ano)','estimativa: dívida ÷ 5')}
+     <span class="sp"></span><div class="row" style="gap:6px;margin-top:14px"><button class="btn pri" id="bcC">${ico('check')} Calcular</button><button class="btn sm gold" id="bcP">${ico('pdf')} Relatório bancário</button></div></div>
+     <p class="hint" style="margin:8px 0 0">Base: ${esc(R.B.fTxt)}. Prestação: <b>${eur(R.pl.prest)}</b>/mês${R.pl.k?` (após ${R.pl.k} meses de carência)`:''} · juros no 1.º ano <b>${eur(R.a1.j)}</b> · capital no 1.º ano <b>${eur(R.a1.cap)}</b>.</p></div>
+  <div class="grid g4" style="margin-top:16px">${kpi('EBITDA anual (base)',eur(R.ebitda),R.ebitda2!==R.ebitda?'com o investimento: '+eur(R.ebitda2):'')}${kpi('Serviço da dívida 1.º ano',eur(R.serv2),'atual: '+eur(R.servA))}${kpi('DSCR depois',`<span class="st-${vt[1]==='good'?'ok':vt[1]}">${R.DS2==null?'—':plX(R.DS2)+'×'}</span>`,'antes: '+(R.DS1==null?'—':plX(R.DS1)+'×')+' · banca pede ≥ 1,25×')}${kpi('Capacidade de reembolso',`<span class="st-${vt[1]==='good'?'ok':vt[1]}">${{ok:'Confortável',warn:'Justa',bad:'Insuficiente',na:'—'}[R.verd]}</span>`,esc(vt[0]))}</div>
+  <div class="grid g2" style="margin-top:16px"><div class="card"><h3>${ico('layers')} Indicadores antes e depois do financiamento</h3><div class="tbl-wrap" style="max-height:none"><table class="t"><thead><tr><th>Indicador</th><th class="num">Antes</th><th class="num">Depois</th></tr></thead><tbody>${R.ind.map(([l,f,a,b])=>`<tr><td><b>${l}</b></td><td class="num">${plFmt(f,a)}</td><td class="num"><b>${plFmt(f,b)}</b></td></tr>`).join('')}</tbody></table></div>
+     <p class="hint" style="margin-top:8px">DSCR = (EBITDA − imposto) ÷ (juros + capital a reembolsar no ano). Investimento: o ativo e a dívida aumentam o montante; tesouraria: a caixa e a dívida aumentam o montante.</p></div>
+   <div class="card"><h3>${ico('file')} Plano de reembolso por ano</h3><div class="tbl-wrap" style="max-height:none"><table class="t"><thead><tr><th>Ano</th><th class="num">Juros</th><th class="num">Capital</th><th class="num">Prestações</th><th class="num">Capital em dívida</th></tr></thead><tbody>${R.pl.anos.map(a=>`<tr><td><b>${a.a}.º ano</b></td><td class="num">${n2(a.j)}</td><td class="num">${n2(a.cap)}</td><td class="num"><b>${n2(a.pr)}</b></td><td class="num">${n2(a.sd)}</td></tr>`).join('')}</tbody>
+     <tfoot><tr><td>Total</td><td class="num">${n2(R.pl.anos.reduce((s,a)=>s+a.j,0))}</td><td class="num">${n2(R.pl.anos.reduce((s,a)=>s+a.cap,0))}</td><td class="num">${n2(R.pl.anos.reduce((s,a)=>s+a.pr,0))}</td><td></td></tr></tfoot></table></div></div></div>`;
+  const ler=()=>{ $$('[data-bk]',el).forEach(i=>{ const k=i.dataset.bk; if(i.tagName==='SELECT') p[k]=i.value; else { const v=parseFloat(i.value.replace(/\s/g,'').replace(/\.(?=\d{3}(\D|$))/g,'').replace(',','.')); p[k]=isNaN(v)?0:v; } }); };
+  $('#bcC').onclick=()=>{ ler(); plTabBanca(el,C); }; $$('[data-bk]',el).forEach(i=>i.addEventListener(i.tagName==='SELECT'?'change':'keydown',e=>{ if(i.tagName==='SELECT'||e.key==='Enter'){ ler(); plTabBanca(el,C); } }));
+  $('#bcP').onclick=()=>{ ler(); bcPdf(C); }; }
+function bcPdf(C){ const p=S.bc, R=bcCalc(C), A=C.A; const doc=pdfNew('Relatório de Capacidade de Crédito'); if(!doc) return; const W=doc.internal.pageSize.getWidth(); const vt={ok:'Capacidade de reembolso confortável',warn:'Capacidade de reembolso justa',bad:'Capacidade de reembolso insuficiente',na:'Sem serviço de dívida a avaliar'}[R.verd];
+  let y=27; doc.setFont('helvetica','bold'); doc.setFontSize(17); doc.setTextColor(...PC.ink); doc.text(T(C.empresa),12,y); y+=7; doc.setFontSize(11); doc.setTextColor(...PC.acc); doc.text(T('Análise de capacidade de crédito'),12,y); doc.setFont('helvetica','normal'); doc.setFontSize(8.5); doc.setTextColor(...PC.ink); doc.text(T(`NIF ${C.nif}`),W-12,y,{align:'right'}); y+=8;
+  y=pdfH(doc,y,'Operação em análise'); y=pdfTable(doc,y,['Montante','Prazo','Taxa anual','Carência','Prestações','Finalidade','Prestação mensal'],[[eur(p.m),p.n+' meses',String(p.tx).replace('.',',')+'%',p.car+' meses',p.tipo==='const'?'constantes':'capital constante',p.fim==='inv'?'investimento':'tesouraria',eur(R.pl.prest)].map(v=>({content:v,styles:{fontStyle:'bold'}}))],{});
+  y=kpiBoxes(doc,y,[{l:'EBITDA anual',v:eur(R.ebitda2)},{l:'Serviço da dívida 1.º ano',v:eur(R.serv2)},{l:'DSCR',v:R.DS2==null?'—':plX(R.DS2)+'x',c:R.verd==='ok'?PC.ok:R.verd==='bad'?PC.crit:PC.ink}],3);
+  y=plPdfRich(doc,y,`<b>${vt}.</b> Com base em ${esc(R.B.fTxt)}, o EBITDA anual estimado é de <b>${eur(R.ebitda2)}</b> para um serviço da dívida no primeiro ano de <b>${eur(R.serv2)}</b> (juros e capital, incluindo a dívida atual estimada em ${eur(p.capAtual)} de capital por ano). A banca exige normalmente um DSCR igual ou superior a 1,25.`,9,plTxt);
+  y=pdfH(doc,y+2,'Indicadores antes e depois do financiamento'); y=pdfTable(doc,y,['Indicador','Antes','Depois'],R.ind.map(([l,f,a,b])=>[{content:l,styles:{fontStyle:'bold'}},{content:plFmt(f,a).replace(/−/g,'-'),styles:{halign:'right'}},{content:plFmt(f,b).replace(/−/g,'-'),styles:{halign:'right',fontStyle:'bold'}}]),{});
+  y=pdfH(doc,y,'Histórico'); y=pdfTable(doc,y,['Indicador',...A.map(z=>z.ano)],[['Volume de negócios','vn','eur'],['EBITDA','ebitda','eur'],['Resultado líquido','rl','eur'],['Autonomia financeira','aut','pct'],['Dívida líquida ÷ EBITDA','dflEbitda','x'],['Cobertura de juros','cob','x']].map(([l,k,f])=>[{content:l,styles:{fontStyle:'bold'}},...A.map(z=>({content:plFmt(f,z.X[k]).replace(/−/g,'-'),styles:{halign:'right'}}))]),{});
+  doc.addPage(); y=27; y=pdfH(doc,y,'Plano de reembolso por ano'); y=pdfTable(doc,y,['Ano','Juros','Capital','Prestações','Capital em dívida'],R.pl.anos.map(a=>[{content:a.a+'.º ano',styles:{fontStyle:'bold'}},...[a.j,a.cap,a.pr,a.sd].map(v=>({content:n2(v),styles:{halign:'right'}}))]),{});
+  y=pdfP(doc,y,`Valores de ${plPerTxt(C)}${C.to<12?', projetados para o ano completo':''}; o histórico refere-se ao mesmo período de cada ano. Simulação de apoio à análise: as condições finais dependem da instituição financeira.`,7.6,PC.mut);
+  y+=14; doc.setDrawColor(...PC.line); doc.line(W-96,y,W-12,y); doc.setFont('helvetica','bold'); doc.setFontSize(9); doc.text(T(CFG.responsavel||''),W-54,y+5,{align:'center'}); doc.setFontSize(7.8); doc.text(T(CFG.titulo||''),W-54,y+9.5,{align:'center'}); doc.setFont('helvetica','normal');
+  pdfFrame(doc,`${C.empresa}  ·  NIF ${C.nif}  ·  capacidade de crédito`); doc.save(`AuditNux_Capacidade_credito_${glSafe(C.empresa)}.pdf`); }
+
+/* ---------- ficha de rácio ---------- */
+function rcLine(cats,vals,f,ref){ const W=560,h=170,L=70,R=16,T=18,B=24; const vs=vals.map(v=>v==null||!isFinite(v)?null:v); const all=vs.filter(v=>v!=null).concat(ref!=null?[ref]:[]); if(!all.length) return '';
+  let lo=Math.min(...all), hi=Math.max(...all); if(lo===hi){ lo-=Math.abs(lo)*0.1||1; hi+=Math.abs(hi)*0.1||1; } const pad=(hi-lo)*0.15; lo-=pad; hi+=pad; const y=v=>T+(hi-v)/(hi-lo)*(h-T-B), x=i=>L+(cats.length<2?0:i*(W-L-R)/(cats.length-1)); let s='';
+  for(let i=0;i<=3;i++){ const v=lo+(hi-lo)*i/3; s+=`<line x1="${L}" x2="${W-R}" y1="${y(v).toFixed(1)}" y2="${y(v).toFixed(1)}" stroke="var(--line)"/><text x="${L-6}" y="${(y(v)+3).toFixed(1)}" font-size="9.5" fill="var(--muted)" text-anchor="end">${esc(plFmt(f,v))}</text>`; }
+  if(ref!=null) s+=`<line x1="${L}" x2="${W-R}" y1="${y(ref).toFixed(1)}" y2="${y(ref).toFixed(1)}" stroke="#F59E0B" stroke-dasharray="5 4"/><text x="${W-R}" y="${(y(ref)-4).toFixed(1)}" font-size="9" fill="#F59E0B" text-anchor="end">referência</text>`;
+  const pts=vs.map((v,i)=>v==null?null:[x(i),y(v)]).filter(Boolean); s+=`<polyline points="${pts.map(p=>p[0].toFixed(1)+','+p[1].toFixed(1)).join(' ')}" fill="none" stroke="#2563EB" stroke-width="3" stroke-linejoin="round"/>`;
+  vs.forEach((v,i)=>{ if(v==null) return; s+=`<circle cx="${x(i).toFixed(1)}" cy="${y(v).toFixed(1)}" r="4" fill="#2563EB"/><text x="${x(i).toFixed(1)}" y="${(y(v)-8).toFixed(1)}" font-size="10" font-weight="700" fill="var(--ink2)" text-anchor="middle">${esc(plFmt(f,v))}</text>`; });
+  cats.forEach((c,i)=>{ s+=`<text x="${x(i).toFixed(1)}" y="${h-6}" font-size="10" fill="var(--ink2)" text-anchor="middle">${esc(c)}</text>`; });
+  return `<svg viewBox="0 0 ${W} ${h}" width="100%" style="display:block">${s}</svg>`; }
+const RAT_COMP={vn:[['Vendas e serviços (71+72)',z=>z.D.vnd]],mbP:[['Vendas (71+72)',z=>z.D.vnd],['CMVMC (61)',z=>z.D.cmv]],ebitdaP:[['EBITDA',z=>z.X.ebitda],['Vendas',z=>z.D.vnd]],ebitP:[['EBIT',z=>z.X.ebit],['Vendas',z=>z.D.vnd]],rlP:[['Resultado líquido',z=>z.X.rl],['Vendas',z=>z.D.vnd]],
+ fseP:[['FSE (62)',z=>z.D.fse],['Vendas',z=>z.D.vnd]],pesP:[['Gastos com pessoal (63)',z=>z.D.pes],['Vendas',z=>z.D.vnd]],liqG:[['Ativo corrente',z=>z.Bl.v['=ac']],['Passivo corrente',z=>z.Bl.v['=pc']]],liqR:[['Ativo corrente',z=>z.Bl.v['=ac']],['Inventários (3)',z=>z.Bl.v.inv],['Passivo corrente',z=>z.Bl.v['=pc']]],
+ liqI:[['Caixa e depósitos (11+12+13)',z=>z.Bl.v.cx],['Passivo corrente',z=>z.Bl.v['=pc']]],fm:[['Ativo corrente',z=>z.Bl.v['=ac']],['Passivo corrente',z=>z.Bl.v['=pc']]],nfm:[['Necessidades de exploração',z=>{ const b=z.Bl.v; return b.inv+b.cli+b.adf+b.est+b.ocr+b.dif; }],['Recursos de exploração',z=>{ const b=z.Bl.v; return b.forn+b.adc+b.estp+b.odp+b.difp; }]],
+ aut:[['Capital próprio',z=>z.Bl.v['=cp']],['Ativo total',z=>z.Bl.v['=at']]],solv:[['Capital próprio',z=>z.Bl.v['=cp']],['Passivo total',z=>z.Bl.v['=p']]],endiv:[['Passivo total',z=>z.Bl.v['=p']],['Ativo total',z=>z.Bl.v['=at']]],roe:[['Resultado líquido',z=>z.X.rl],['Capital próprio',z=>z.Bl.v['=cp']]],roa:[['Resultado líquido',z=>z.X.rl],['Ativo total',z=>z.Bl.v['=at']]],
+ rotAt:[['Vendas anualizadas',z=>z.D.vnd*z.X.fa],['Ativo total',z=>z.Bl.v['=at']]],pmr:[['Clientes (21)',z=>z.Bl.v.cli],['Vendas',z=>z.D.vnd],['Dias do período',z=>z.X.dias]],pmp:[['Fornecedores (22)',z=>z.Bl.v.forn],['CMVMC + FSE',z=>z.D.cmv+z.D.fse],['Dias do período',z=>z.X.dias]],dInv:[['Inventários (3)',z=>z.Bl.v.inv],['CMVMC',z=>z.D.cmv],['Dias do período',z=>z.X.dias]],
+ dfl:[['Financiamentos obtidos (25)',z=>z.X.fin],['Caixa e depósitos',z=>z.Bl.v.cx]],dflEbitda:[['Dívida financeira líquida',z=>z.X.dfl],['EBITDA anualizado',z=>z.X.ebitda*z.X.fa]],cob:[['EBIT',z=>z.X.ebit],['Juros suportados (69)',z=>z.D.jur]],mlb:[['Resultado líquido',z=>z.X.rl],['Depreciações (64)',z=>z.D.dep]],
+ z:[['Fundo de maneio',z=>z.X.fm],['Lucros retidos (reservas + RT + RL)',z=>{ const b=z.Bl.v; return b.rlg+b.ors+b.rt+b.rlp; }],['EBIT anualizado',z=>z.X.ebit*z.X.fa],['Capital próprio',z=>z.Bl.v['=cp']],['Ativo total',z=>z.Bl.v['=at']],['Passivo total',z=>z.Bl.v['=p']]]};
+function fichaRacio(C,k){ const def=PL_RAT.find(d=>d[0]===k); if(!def) return; const [,l,g,f,up,gd,bd,fo]=def; const A=C.A; const v=A.map(z=>z.X[k]); const last=v[v.length-1]; const s=plSt(def,last); const t=A.length>1?plTend(def,last,v[v.length-2]):'';
+  const card=(A[A.length-1].R.cards||[]).find(c=>c.label.toLowerCase().slice(0,12)===l.toLowerCase().slice(0,12)); const comp=RAT_COMP[k]||[];
+  const st={ok:'Confortável',warn:'A acompanhar',bad:'Risco'}; const lim=gd==null?'Sem limiar de referência: ler pela tendência e pelo setor.':up?`Confortável a partir de ${plFmt(f,gd)}; risco abaixo de ${plFmt(f,bd)}.`:`Confortável até ${plFmt(f,gd)}; risco acima de ${plFmt(f,bd)}.`;
+  modal(`${ico('percent')} ${esc(l)}`,`<p class="hint" style="margin-top:0">${esc(g)} · ${esc(plPerTxt(C))}</p>
+   <div class="grid g3">${kpi(A[A.length-1].ano,plFmt(f,last),s?`<b class="st-${s==='bad'?'crit':s}">${st[s]}</b>`:'')}${A.length>1?kpi(A[A.length-2].ano,plFmt(f,v[v.length-2]),t==='▲'?'<span class="st-ok">melhora ▲</span>':t==='▼'?'<span class="st-crit">piora ▼</span>':t==='='?'estável':''):''}${kpi('Referência',gd==null?'—':plFmt(f,gd),up==null?'':up?'quanto maior, melhor':'quanto menor, melhor')}</div>
+   <div class="card" style="margin-top:12px"><b>Fórmula</b><div class="mono" style="margin-top:4px">${esc(fo)}</div><p class="hint" style="margin:6px 0 0">${esc(lim)}</p></div>
+   ${A.length>1?`<div class="card" style="margin-top:12px"><b>Evolução</b>${rcLine(A.map(z=>z.ano),v,f,gd)}</div>`:''}
+   ${comp.length?`<div class="tbl-wrap" style="margin-top:12px;max-height:none"><table class="t"><thead><tr><th>Componente (origem)</th>${A.map(z=>`<th class="num">${z.ano}</th>`).join('')}</tr></thead><tbody>${comp.map(([cl,fn])=>`<tr><td><b>${esc(cl)}</b></td>${A.map(z=>{ let x=null; try{ x=fn(z); }catch(e){} return `<td class="num">${x==null||!isFinite(x)?'—':(cl.startsWith('Dias')?Math.round(x):n2(x))}</td>`; }).join('')}</tr>`).join('')}<tr class="glagg"><td><b>${esc(l)}</b></td>${v.map(x=>`<td class="num"><b>${plFmt(f,x)}</b></td>`).join('')}</tr></tbody></table></div>`:''}
+   ${card?`<div class="card" style="margin-top:12px"><b>Leitura</b><p style="margin:6px 0 0;line-height:1.55">${esc(card.texto)}</p></div>`:''}
+   <p class="hint" style="margin-top:10px">Valores do balancete do SAF-T de contabilidade no fim de cada período, com os pressupostos de existências, amortizações e imposto de cada ano. Clique numa conta em «Variações por conta» para ver o detalhe.</p>`,`<span class="sp"></span><button class="btn pri" onclick="closeModal()">Fechar</button>`); }
+
+/* ---------- ficha de conta ---------- */
+function fichaConta(C,k){ const A=C.A; const L=A[A.length-1]; const desc=glDesc(L.Y,k)||k;
+  const saldo=(z)=>{ const B=glBal(z.Y,1,z.to,z.enc); let s=0,d=0,c=0,si=0; for(const id in B) if(id.startsWith(k)){ s+=B[id].sf; d+=B[id].d; c+=B[id].c; si+=B[id].si; } return {s:r2(s),d:r2(d),c:r2(c),si:r2(si)}; };
+  const sv=A.map(saldo); const ids=Object.keys(L.Y.acc).filter(id=>id.startsWith(k));
+  const mens=[]; for(let m=1;m<=Math.min(12,L.Y.maxP||12);m++){ let s=0; for(const id of ids) s+=glSaldoAte(L.Y.acc[id],m,m>=12); mens.push(r2(s)); }
+  const Pz=A.length>1?A[A.length-2]:null; const mensP=[]; if(Pz){ const idsP=Object.keys(Pz.Y.acc).filter(id=>id.startsWith(k)); for(let m=1;m<=12;m++){ let s=0; for(const id of idsP) s+=glSaldoAte(Pz.Y.acc[id],m,m>=12); mensP.push(r2(s)); } }
+  const folhas=ids.filter(id=>!ids.some(o=>o!==id&&o.startsWith(id))); const Bl=glBal(L.Y,1,L.to,L.enc); const BlP=Pz?glBal(Pz.Y,1,Pz.to,Pz.enc):{};
+  const terc=folhas.map(id=>({id,d:glDesc(L.Y,id),s:(Bl[id]||{}).sf||0,sp:(BlP[id]||{}).sf||0,ult:Math.max(0,...Object.keys(L.Y.acc[id].m).map(Number).filter(p=>p<=12))})).filter(t=>Math.abs(t.s)>=0.005||Math.abs(t.sp)>=0.005).sort((a,b)=>Math.abs(b.s)-Math.abs(a.s));
+  const nat=/^(21|11|12|13|31|32|33|34|35|36|4[1-5])/.test(k)?1:/^(22|23|25|5)/.test(k)?-1:/^6/.test(k)?1:/^7/.test(k)?-1:0;
+  const al=[]; const sL=sv[sv.length-1].s; if(nat&&sL*nat<-0.005) al.push(`Saldo ${nat>0?'credor':'devedor'} (contrário à natureza habitual da conta): ${eur(sL)}.`);
+  const contr=terc.filter(t=>nat&&t.s*nat<-0.005); if(contr.length&&folhas.length>1) al.push(`${contr.length} subconta(s) com saldo de natureza contrária (ex.: ${esc(contr[0].id)} ${esc(contr[0].d)} — ${eur(contr[0].s)}).`);
+  const parados=terc.filter(t=>Math.abs(t.s)>=100&&t.ult>0&&t.ult<=Math.max(0,(L.to||12)-6)); if(parados.length) al.push(`${parados.length} subconta(s) com saldo e sem movimento há mais de 6 meses (ex.: ${esc(parados[0].id)} ${esc(parados[0].d)} — ${eur(parados[0].s)}).`);
+  if(sv.length>1){ const q=plVar(sv[sv.length-1].s,sv[sv.length-2].s); if(q!=null&&Math.abs(q)>=0.5) al.push(`Variação de ${icP(q)} face a ${A[A.length-2].ano}.`); }
+  if(terc.length>=3){ const tot=terc.reduce((s,t)=>s+Math.abs(t.s),0); const top=Math.abs(terc[0].s); if(tot>0&&top/tot>0.4) al.push(`Concentração: ${esc(terc[0].d||terc[0].id)} representa ${plPct(top/tot)} do saldo.`); }
+  modal(`${ico('book')} Conta ${esc(k)} — ${esc(desc)}`,`<p class="hint" style="margin-top:0">${esc(C.empresa)} · ${esc(plPerTxt(C))} · saldo positivo = devedor; negativo = credor</p>
+   <div class="tbl-wrap" style="max-height:none"><table class="t"><thead><tr><th>Exercício</th><th class="num">Saldo inicial</th><th class="num">Débitos</th><th class="num">Créditos</th><th class="num">Saldo</th></tr></thead><tbody>${A.map((z,i)=>`<tr><td><b>${z.ano}</b></td><td class="num">${n2(sv[i].si)}</td><td class="num">${n2(sv[i].d)}</td><td class="num">${n2(sv[i].c)}</td><td class="num"><b>${n2(sv[i].s)}</b></td></tr>`).join('')}</tbody></table></div>
+   ${al.length?`<div class="card" style="margin-top:12px;border-color:var(--warn)"><b>${ico('alert')} Alertas</b><ul style="margin:6px 0 0 18px;line-height:1.55">${al.map(a=>`<li>${a}</li>`).join('')}</ul></div>`:`<div class="card" style="margin-top:12px;border-color:var(--good)">${ico('check')} Sem alertas nesta conta.</div>`}
+   <div class="card" style="margin-top:12px"><b>Saldo no fim de cada mês</b>${plLines(GL_MES.map(m=>m.slice(0,3)),[...(Pz?[{n:Pz.ano,c:'#94A3B8',v:mensP}]:[]),{n:L.ano,c:'#2563EB',v:GL_MES.map((x,i)=>i<mens.length?mens[i]:null),w:3}],{w:560,h:180})}</div>
+   ${terc.length>1?`<div class="tbl-wrap" style="margin-top:12px;max-height:340px"><table class="t"><thead><tr><th>Subconta</th><th>Nome</th><th class="num">${L.ano}</th>${Pz?`<th class="num">${Pz.ano}</th>`:''}<th>Último mov.</th></tr></thead><tbody>${terc.slice(0,60).map(t=>`<tr><td class="mono">${esc(t.id)}</td><td>${esc(t.d||'')}</td><td class="num ${nat&&t.s*nat<-0.005?'st-crit':''}"><b>${n2(t.s)}</b></td>${Pz?`<td class="num">${n2(t.sp)}</td>`:''}<td>${t.ult?GL_MES[t.ult-1].slice(0,3):'—'}</td></tr>`).join('')}</tbody></table></div>${terc.length>60?`<p class="hint">Mostradas as 60 maiores de ${terc.length}.</p>`:''}`:''}`,
+   `<span class="sp"></span><button class="btn pri" onclick="closeModal()">Fechar</button>`); }
+
+/* ---------- ligações: Rácios e Variações clicáveis; Auditoria com estado ---------- */
+const _plTabRacIc=plTabRac; plTabRac=function(el,C){ _plTabRacIc.apply(this,arguments); const byLab=new Map(PL_RAT.map(d=>[d[1],d[0]]));
+  $$('tbody tr',el).forEach(tr=>{ const b=tr.querySelector('td b'); if(!b) return; const k=byLab.get(b.textContent.trim()); if(!k) return; tr.classList.add('clk'); tr.title='Abrir a ficha do indicador'; tr.onclick=()=>fichaRacio(C,k); });
+  const h=$('h3',el); if(h&&!$('.icHint',el)) h.insertAdjacentHTML('afterend','<p class="hint icHint" style="margin-top:-4px">Clique num indicador para ver a ficha: fórmula, componentes, origem e evolução.</p>'); };
+const _plTabVarIc=plTabVar; plTabVar=function(el,C){ _plTabVarIc.apply(this,arguments); $$('tbody tr',el).forEach(tr=>{ const c=tr.querySelector('td.mono b'); if(!c) return; const k=c.textContent.trim(); tr.classList.add('clk'); tr.title='Abrir a ficha da conta'; tr.onclick=()=>fichaConta(C,k); }); };
+plTabAud=async function(el,C){ await ocLer(C.nif); const lab={crit:['Crítico','crit'],err:['Erro','crit'],warn:['Atenção','warn'],info:['Nota','info'],ok:['OK','good']}; const oc=S.ocC[C.nif]||{};
+  const cnt=k=>C.aud.filter(i=>i.sev===k).length; const abertas=C.aud.filter(i=>['crit','err','warn'].includes(i.sev)); const trat=abertas.filter(i=>{ const o=oc[ocKey(i.ano,i.t)]; return o&&(o.st==='just'||o.st==='corr'); }).length;
+  el.innerHTML=`<div class="grid g4">${kpi('Críticos e erros',`<span class="${cnt('crit')+cnt('err')?'st-crit':'st-ok'}">${cnt('crit')+cnt('err')}</span>`,'a corrigir antes de entregar contas')}${kpi('Pontos de atenção',`<span class="${cnt('warn')?'st-warn':''}">${cnt('warn')}</span>`,'a explicar ou confirmar')}${kpi('Tratadas',`<span class="${trat===abertas.length?'st-ok':''}">${trat} / ${abertas.length}</span>`,'justificadas ou corrigidas')}${kpi('Verificações OK',`<span class="st-ok">${cnt('ok')}</span>`,'continuidade entre anos')}</div>
+   <div class="card" style="margin-top:16px"><h3>${ico('shield')} Auditoria entre exercícios</h3><p class="hint" style="margin-top:-4px">Cada ocorrência pode ser marcada como justificada, corrigida ou pendente, com uma nota; fica registado quem tratou e quando, para toda a equipa.</p>
+   ${C.aud.length?C.aud.map(i=>{ const key=ocKey(i.ano,i.t); const o=oc[key]||{}; const ab=['crit','err','warn'].includes(i.sev);
+     return `<div class="row" style="gap:12px;align-items:flex-start;padding:10px 0 10px 10px;border-bottom:1px solid var(--line);border-left:3px solid ${ab?ocCls(o.st):'transparent'}"><span class="chip" style="min-width:86px;justify-content:center;border-color:var(--${lab[i.sev][1]})"><b class="st-${lab[i.sev][1]==='good'?'ok':lab[i.sev][1]}">${lab[i.sev][0]}</b></span><span class="chip mono">${i.ano}</span><div style="flex:1"><b>${esc(i.t)}</b><div class="hint" style="margin-top:2px">${i.d}</div>${ab||i.sev==='info'?ocUi(C.nif,key):''}</div></div>`; }).join(''):'<div class="empty">Sem observações.</div>'}</div>`;
+  ocBind(el,C.nif,()=>plTabAud(el,C)); };
+
+const _rPluriIc=RENDER.plurianual; RENDER.plurianual=async function(){ await _rPluriIc.apply(this,arguments); const U=S.pl; if(U.tab!=='intel'&&U.tab!=='banca') return; const body=$('#plBody'), C=S.plC; if(!body||!C||!C.A||!C.A.length) return;
+  body.innerHTML=`<div class="card"><div class="empty">${ico('chart')} A calcular…</div></div>`; try{ if(U.tab==='intel') await plTabIntel(body,C); else plTabBanca(body,C); }catch(e){ console.error(e); body.innerHTML=`<div class="card empty">${ico('alert')} Não foi possível calcular: ${esc(e.message)}</div>`; } };
+if(typeof GUIA!=='undefined'){ const c=GUIA.find(x=>x.id==='pluri'); if(c) c.tp.push(
+  {t:'Inteligência: sinais cruzados, lucro × dinheiro, DuPont e ponte de resultados',q:'Perceber o que está por trás dos números antes de uma reunião.',p:['Na <b>Análise plurianual</b>, escolha pelo menos dois anos e clique em <b>Inteligência</b>.','A <b>ponte de resultados</b> mostra, a verde e vermelho, o que fez subir ou descer o resultado líquido.','A <b>análise cruzada</b> junta sinais (vendas, clientes, caixa, dívida, margens) e sugere o procedimento; marque cada sinal como justificado, corrigido ou pendente.','<b>Relatório de inteligência</b> gera o PDF.'],ir:['plurianual','intel']},
+  {t:'Banca & crédito: simular um financiamento',q:'Um cliente vai pedir crédito ao banco.',p:['Clique em <b>Banca & crédito</b>.','Escreva o montante, o prazo, a taxa, a carência e a finalidade; se o investimento trouxer mais EBITDA, indique-o.','Clique em <b>Calcular</b>: prestação, plano por ano, DSCR e indicadores antes e depois.','<b>Relatório bancário</b> gera o PDF para acompanhar o pedido.'],ir:['plurianual','banca']},
+  {t:'Fichas: clicar num indicador ou numa conta',q:'Explicar de onde vem um número.',p:['Em <b>Rácios & tendências</b>, clique em qualquer indicador: fórmula, componentes com os valores de origem, referência e evolução.','Em <b>Variações por conta</b>, clique em qualquer conta: 5 anos, saldo mês a mês, subcontas (clientes, fornecedores) e alertas.'],ir:['plurianual','rac']}); }
+
+
+/* sinal de menos tipográfico nos PDF */
+const _Tmenos=T; T=function(x){ return _Tmenos(String(x==null?'':x).replace(/\u2212/g,'-')); };
 </script>
 </body>
 </html>
