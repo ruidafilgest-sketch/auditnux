@@ -766,7 +766,7 @@ const FIREBASE_CONFIG = {
   messagingSenderId: "11672772536",
   appId: "1:11672772536:web:a31cbf0dc84dc75cfe794d"
 };
-const APP_VERSION='1.27.0';
+const APP_VERSION='1.29.0';
 /* Conta do gabinete (administradora da plataforma). Tem de ser igual ao email nas regras do Firestore. */
 const ADMIN_EMAIL = 'dafilgest.sistemas@gmail.com';
 const PRESET_ADMIN = { gabinete:'Dafilgest — Gabinete de Contabilidade, Unipessoal, Lda.', responsavel:'Rui Gonçalves', titulo:'Contabilista Certificado — Inscrito na OCC 46003', operadores:['Rui','Beatriz','Filipa'] };
@@ -5965,7 +5965,7 @@ function plTend(def,a,b){ if(a==null||b==null||!isFinite(a)||!isFinite(b)) retur
   if(rel<0.02) return '='; if(up==null) return d>0?'↑':'↓'; return (d>0)===up?'▲':'▼'; }
 
 /* ---------- Carregamento e cálculo de todos os anos escolhidos ---------- */
-async function plCalc(){ const U=S.pl; const X=await glIndex(); const anosDisp=Object.values(X).filter(m=>m.nif===U.nif).map(m=>String(m.ano)).sort();
+async function plCalc(){ const U=S.pl; const X=await plIdx(); const anosDisp=Object.values(X).filter(m=>m.nif===U.nif).map(m=>String(m.ano)).sort();
   if(!anosDisp.length) return null; let anos=U.anos.filter(a=>anosDisp.includes(a)); if(!anos.length) anos=anosDisp.slice(-3); anos=anos.sort().slice(-5); U.anos=anos;
   const metas=anos.map(a=>X[U.nif+'_'+a]); const ult=metas[metas.length-1];
   if(!U.mes||U.mes>12) U.mes=ult.maxP||12;
@@ -6047,7 +6047,7 @@ const plOrgTxt={saft:'do SAF-T',manual:'indicado',apur:'da análise guardada',es
 const plOrgCls={saft:'ok',manual:'ok',apur:'ok',est:'warn',falta:'crit',na:''};
 RENDER.plurianual=async function(){ const el=$('#v-plurianual'); const U=S.pl;
   el.innerHTML=`<div class="card"><div class="empty">${ico('chart')} A preparar a análise plurianual…</div></div>`;
-  const X=await glIndex(); const metas=Object.values(X); const UNI=await empUniverse(); S._uni=UNI;
+  const X=await plIdx(); const metas=Object.values(X); const UNI=await empUniverse(); S._uni=UNI;
   const cos=new Map(); for(const m of metas){ const c=cos.get(m.nif)||{nif:m.nif,empresa:m.empresa,anos:[]}; c.anos.push(String(m.ano)); cos.set(m.nif,c); }
   if(!U.nif||!cos.has(U.nif)){ const pref=(S.glU&&cos.has(S.glU.nif))?S.glU.nif:null; U.nif=pref||([...cos.values()].sort((a,b)=>b.anos.length-a.anos.length)[0]||{}).nif||''; U.anos=[]; }
   if(!U.nif){ el.innerHTML=`<div class="card hero-empty" style="min-height:46vh"><div>${ico('chart')}<h2>Análise plurianual</h2><p>Compare até cinco exercícios da mesma empresa: o mesmo período (janeiro a um mês) ou o ano completo, Demonstração dos Resultados e Balanço lado a lado, rácios com tendência, mês a mês, variações por conta e auditoria entre anos — com relatório PDF e Excel para entregar ao cliente.</p><p class="hint">Precisa do SAF-T de contabilidade de cada ano (desde janeiro). Carregue vários ficheiros de uma vez em Importar SAF-T.</p><div class="row" style="justify-content:center;gap:10px;margin-top:14px"><button class="btn pri" onclick="go('importar')">${ico('upload')} Importar SAF-T de contabilidade</button><button class="btn" onclick="guiaAbrir('pluri')">${ico('book')} Como fazer</button></div></div></div>`; return; }
@@ -6058,7 +6058,7 @@ RENDER.plurianual=async function(){ const el=$('#v-plurianual'); const U=S.pl;
   const nEst=C.A.filter(z=>['est','falta'].includes(z.org.ex)||['est','falta'].includes(z.org.am)||z.org.pr==='est').length;
   el.innerHTML=`<div class="card pbar"><div class="toolbar" style="margin:0;flex-wrap:wrap">
     <label class="fld" style="min-width:300px">Empresa<select class="inp" id="plN">${empOpcoes(U.nif,new Set(cos.keys()),'contabilidade')}</select></label>
-    <div class="fld">Exercícios (até 5)<div class="row" style="gap:4px;margin-top:2px">${co.anos.map(a=>`<button class="btn sm ${U.anos.includes(a)?'pri':''}" data-pa="${a}" title="${(X[U.nif+'_'+a]||{}).maxP<12?'dados até '+plMes((X[U.nif+'_'+a]||{}).maxP||12):'ano completo'}">${a}${(X[U.nif+'_'+a]||{}).maxP<12?' ·':''}</button>`).join('')}</div></div>
+    <div class="fld">Exercícios (até 5)<div class="row" style="gap:4px;margin-top:2px">${co.anos.map(a=>`<button class="btn sm ${U.anos.includes(a)?'pri':''}" data-pa="${a}" title="${(X[U.nif+'_'+a]||{}).maxP<12?'dados até '+plMes((X[U.nif+'_'+a]||{}).maxP||12):'ano completo'}">${a}${(X[U.nif+'_'+a]||{}).maxP<12?' ·':''}${(X[U.nif+'_'+a]||{}).ies?' · IES':''}</button>`).join('')}</div></div>
     <div class="fld">Período<div class="row" style="gap:4px;margin-top:2px"><button class="btn sm ${U.modo==='ytd'?'pri':''}" data-pm="ytd" title="O mesmo intervalo de meses em todos os anos — comparação justa">Mesmo período</button><button class="btn sm ${U.modo==='ano'?'pri':''}" data-pm="ano">Ano completo</button></div></div>
     ${U.modo==='ytd'?`<label class="fld">Janeiro a<select class="inp" id="plM">${GL_MES.map((m,i)=>`<option value="${i+1}" ${i+1===U.mes?'selected':''}>${m}</option>`).join('')}</select></label>`:''}
     <span class="sp"></span><div class="row" style="gap:6px;margin-top:14px"><button class="btn sm gold" id="plPdf">${ico('pdf')} Relatório PDF</button><button class="btn sm" id="plXl">${ico('down')} Excel completo</button><button class="btn sm" onclick="guiaAbrir('pluri')">${ico('book')}</button></div></div>
@@ -6158,14 +6158,14 @@ function plTabAud(el,C){ const lab={crit:['Crítico','crit'],err:['Erro','crit']
    ${C.aud.length?C.aud.map(i=>`<div class="row" style="gap:12px;align-items:flex-start;padding:10px 0;border-bottom:1px solid var(--line)"><span class="chip" style="min-width:86px;justify-content:center;border-color:var(--${lab[i.sev][1]})"><b class="st-${lab[i.sev][1]==='good'?'ok':lab[i.sev][1]}">${lab[i.sev][0]}</b></span><span class="chip mono">${i.ano}</span><div><b>${esc(i.t)}</b><div class="hint" style="margin-top:2px">${i.d}</div></div></div>`).join(''):'<div class="empty">Sem observações.</div>'}</div>`; }
 
 function plTabPar(el,C){ const U=S.pl, par=S.plPar[U.nif]||(S.plPar[U.nif]={});
-  const cel=(z,campo,key,lancado,valor,org)=>{ const p=par[z.chave]||{}; if(lancado) return `<td class="num">${n2(valor)}<div class="hint">lançado no SAF-T</div></td>`;
+  const cel=(z,campo,key,lancado,valor,org)=>{ const p=par[z.chave]||{}; if(lancado) return `<td class="num">${n2(valor)}<div class="hint">${z.Y&&z.Y.ies?'da IES':'lançado no SAF-T'}</div></td>`;
     if(org==='na'&&plNum(p[key])==null) return `<td class="num hint">não aplicável<div><input class="inp mono" style="width:120px;text-align:right;margin-top:4px" data-pk="${z.chave}|${key}" placeholder="indicar"></div></td>`;
     return `<td class="num"><input class="inp mono" style="width:130px;text-align:right" data-pk="${z.chave}|${key}" value="${plNum(p[key])!=null?String(p[key]).replace('.',','):''}" placeholder="${n2(valor)}"><div class="hint st-${plOrgCls[org]||''}">${plOrgTxt[org]||''}</div></td>`; };
   el.innerHTML=`<div class="card"><h3>${ico('wrench')} Pressupostos por ano · ${esc(plPerTxt(C))}</h3><p class="hint" style="margin-top:-4px">Valores que o SAF-T não tem enquanto o exercício não está fechado. Deixe em branco para usar o valor a cinzento (por baixo diz de onde vem). Ficam guardados para esta empresa e este período, para toda a equipa.</p>
    <div class="tbl-wrap" style="max-height:none"><table class="t"><thead><tr style="white-space:normal"><th style="white-space:normal">Ano / período</th><th class="num" style="white-space:normal">Existência final<br>mercadorias e matérias</th><th class="num" style="white-space:normal">Existência final<br>produtos</th><th class="num" style="white-space:normal">Amortizações<br>do período</th><th class="num" style="white-space:normal">Imposto<br>do período</th><th class="num" style="white-space:normal">Resultado<br>líquido</th><th></th></tr></thead><tbody>
    ${C.A.map(z=>{ const E=z.ap.existencias; const p=par[z.chave]||{}; return `<tr><td><b>${z.ano}</b><div class="hint">${z.to===12?'ano completo':'janeiro a '+plMes(z.to)}${z.org.ap?' · análise guardada de '+apDataPT(z.data):''}</div></td>
      ${cel(z,'aF','aF',z.F.cevcAp,E.aFinais,z.org.ex)}${cel(z,'bF','bF',z.F.varAp,E.bFinais,z.org.pr)}${cel(z,'am','am',z.F.amAp,z.F.amAp?z.F.amPosto:E.amort,z.org.am)}
-     <td class="num"><input class="inp mono" style="width:130px;text-align:right" data-pk="${z.chave}|imp" value="${plNum(p.imp)!=null?String(p.imp).replace('.',','):''}" placeholder="${n2(z.r.totalImposto)}"><div class="hint">${z.org.imp==='saft'?'lançado no SAF-T (812)':z.org.imp==='est'?'estimado (IRC + derrama)':plOrgTxt[z.org.imp]}</div></td>
+     <td class="num"><input class="inp mono" style="width:130px;text-align:right" data-pk="${z.chave}|imp" value="${plNum(p.imp)!=null?String(p.imp).replace('.',','):''}" placeholder="${n2(z.r.totalImposto)}"><div class="hint">${z.org.imp==='saft'?(z.Y&&z.Y.ies)?'da IES':'lançado no SAF-T (812)':z.org.imp==='est'?'estimado (IRC + derrama)':plOrgTxt[z.org.imp]}</div></td>
      <td class="num"><b class="${z.r.resultadoLiquidoFinal<0?'st-crit':''}">${n2(z.r.resultadoLiquidoFinal)}</b></td><td><button class="btn sm" data-apgo="${z.ano}" title="Abrir este ano em Demonstrações & IRC (IRC completo, correções, prejuízos)">${ico('scale')}</button></td></tr>`; }).join('')}</tbody></table></div>
    <div class="row" style="justify-content:flex-end;gap:8px;margin-top:14px"><button class="btn" id="ppLimpa">${ico('undo')} Limpar valores indicados</button><button class="btn pri" id="ppOk">${ico('save')} Guardar e recalcular</button></div>
    <p class="hint" style="margin-top:10px">Regras quando fica em branco: existência final estimada para manter a margem bruta de referência (a do próprio ano, se fechado, ou a do ano anterior; sem referência, igual à inicial); amortizações = duodécimos das do ano anterior; imposto = o lançado na 812 ou, se não houver, IRC estimado com as taxas do ano e a derrama da ficha. Se houver uma análise guardada em Demonstrações &amp; IRC para a mesma data, os valores dela têm prioridade.</p></div>`;
@@ -6189,7 +6189,7 @@ async function plXlsx(C){ let XL; try{ XL=await xlsxLib(); }catch(e){ return toa
   const M=A.map(z=>glMonthly(z.Y,1,12)); sheet('Mês a mês',[...tit('Vendas e prestações de serviços mês a mês (71+72)'),['Mês',...anos.map(a=>'Vendas '+a),...anos.map(a=>'Resultado '+a)],...GL_MES.map((m,mi)=>[m,...A.map((z,i)=>mi+1<=(z.Y.maxP||12)?M[i][mi].v:''),...A.map((z,i)=>mi+1<=(z.Y.maxP||12)?M[i][mi].res:'')])],[14,...anos.map(()=>16),...anos.map(()=>16)]);
   if(A.length>1){ const V=plVarCalc(C); sheet('Variações por conta',[...tit(`Variações por conta ${V.ya} vs ${V.yb}`),['Conta','Descrição',V.ya,V.yb,'Variação €','Variação %','Sinal'],...V.rows.map(r=>[r.k,r.d||'',r.a,r.b,r.dv,r.q==null?'':r2(r.q*10000)/10000,r.f.join(', ')])],[12,46,16,16,16,12,26],pctCol(5)); }
   const lab={crit:'Crítico',err:'Erro',warn:'Atenção',info:'Nota',ok:'OK'}; sheet('Auditoria entre anos',[...tit('Auditoria entre exercícios'),['Gravidade','Ano','Verificação','Detalhe'],...C.aud.map(i=>[lab[i.sev],i.ano,plTxt(i.t),plTxt(i.d)])],[12,8,60,100]);
-  sheet('Pressupostos',[...tit('Pressupostos de cada ano'),['Ano','Período','Existência final mercadorias/MP','Origem','Existência final produtos','Origem','Amortizações do período','Origem','Imposto do período','Origem'],...A.map(z=>[z.ano,z.to===12?'ano completo':'janeiro a '+plMes(z.to),z.ap.existencias.aFinais,plOrgTxt[z.org.ex],z.ap.existencias.bFinais,plOrgTxt[z.org.pr],z.F.amAp?z.F.amPosto:z.ap.existencias.amort,plOrgTxt[z.org.am],r2(z.r.totalImposto),z.org.imp==='saft'?'lançado na 812':plOrgTxt[z.org.imp]])],[8,22,18,20,18,20,18,20,18,20]);
+  sheet('Pressupostos',[...tit('Pressupostos de cada ano'),['Ano','Período','Existência final mercadorias/MP','Origem','Existência final produtos','Origem','Amortizações do período','Origem','Imposto do período','Origem'],...A.map(z=>[z.ano,z.to===12?'ano completo':'janeiro a '+plMes(z.to),z.ap.existencias.aFinais,plOrgTxt[z.org.ex],z.ap.existencias.bFinais,plOrgTxt[z.org.pr],z.F.amAp?z.F.amPosto:z.ap.existencias.amort,plOrgTxt[z.org.am],r2(z.r.totalImposto),z.org.imp==='saft'?(z.Y&&z.Y.ies)?'da IES':'lançado na 812':plOrgTxt[z.org.imp]])],[8,22,18,20,18,20,18,20,18,20]);
   const out=XL.write(wb,{bookType:'xlsx',type:'array'}); download(new Blob([out],{type:'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'}),`Analise_plurianual_${glSafe(C.empresa)}_${anos[0]}-${anos[anos.length-1]}.xlsx`);
   toast(`${ico('check')} Excel com ${wb.SheetNames.length} folhas exportado`,'ok'); }
 
@@ -6240,8 +6240,8 @@ function plPdf(C){ const A=C.A, L=A[A.length-1], P=A.length>1?A[A.length-2]:null
     y=pdfTable(doc,y,['Gravidade','Ano','Verificação e detalhe'],C.aud.map(i=>[{content:lab[i.sev],styles:{fontStyle:'bold',textColor:sc[i.sev]}},i.ano,{content:strip(i.t)+'\n'+strip(i.d)}]),{columnStyles:{0:{cellWidth:20},1:{cellWidth:12}},styles:{fontSize:7.3}}); }
   // pressupostos e assinatura
   if(y>H-90){ doc.addPage(); y=26; } y=pdfH(doc,y,'Pressupostos e bases de preparação');
-  y=pdfTable(doc,y,['Ano','Período','Exist. final merc./MP','Exist. final produtos','Amortizações','Imposto'],A.map(z=>[{content:z.ano,styles:{fontStyle:'bold'}},z.to===12?'ano completo':'jan. a '+plMes(z.to),n2(z.ap.existencias.aFinais)+'\n'+(z.F.cevcAp?'do SAF-T':plOrgTxt[z.org.ex]),n2(z.ap.existencias.bFinais)+'\n'+(z.F.varAp?'do SAF-T':plOrgTxt[z.org.pr]),n2(z.F.amAp?z.F.amPosto:z.ap.existencias.amort)+'\n'+(z.F.amAp?'do SAF-T':plOrgTxt[z.org.am]),n2(z.r.totalImposto)+'\n'+(z.org.imp==='saft'?'lançado (812)':plOrgTxt[z.org.imp])]),{styles:{fontSize:7.2},columnStyles:{2:{halign:'right'},3:{halign:'right'},4:{halign:'right'},5:{halign:'right'}}});
-  y=pdfP(doc,y,'Fonte: SAF-T de contabilidade de cada exercício (saldos acumulados, incluindo as regularizações de fim de ano e excluindo o apuramento de resultados). Demonstrações no modelo SNC; o balanço fecha sempre, com as diferenças entre pressupostos e balancete identificadas no capital próprio. Os valores estimados estão assinalados e devem ser confirmados antes de qualquer utilização externa.',7.5,PC.mut);
+  y=pdfTable(doc,y,['Ano','Período','Exist. final merc./MP','Exist. final produtos','Amortizações','Imposto'],A.map(z=>[{content:z.ano,styles:{fontStyle:'bold'}},z.to===12?'ano completo':'jan. a '+plMes(z.to),n2(z.ap.existencias.aFinais)+'\n'+(z.F.cevcAp?(z.Y&&z.Y.ies?'da IES':'do SAF-T'):plOrgTxt[z.org.ex]),n2(z.ap.existencias.bFinais)+'\n'+(z.F.varAp?(z.Y&&z.Y.ies?'da IES':'do SAF-T'):plOrgTxt[z.org.pr]),n2(z.F.amAp?z.F.amPosto:z.ap.existencias.amort)+'\n'+(z.F.amAp?(z.Y&&z.Y.ies?'da IES':'do SAF-T'):plOrgTxt[z.org.am]),n2(z.r.totalImposto)+'\n'+(z.org.imp==='saft'?(z.Y&&z.Y.ies)?'da IES':'lançado (812)':plOrgTxt[z.org.imp])]),{styles:{fontSize:7.2},columnStyles:{2:{halign:'right'},3:{halign:'right'},4:{halign:'right'},5:{halign:'right'}}});
+  y=pdfP(doc,y,'Fonte: SAF-T de contabilidade de cada exercício (saldos acumulados, incluindo as regularizações de fim de ano e excluindo o apuramento de resultados)'+(C.A.some(z=>z.Y&&z.Y.ies)?'; '+C.A.filter(z=>z.Y&&z.Y.ies).map(z=>z.ano).join(', ')+': IES (totais anuais declarados)':'')+'. Demonstrações no modelo SNC; o balanço fecha sempre, com as diferenças entre pressupostos e balancete identificadas no capital próprio. Os valores estimados estão assinalados e devem ser confirmados antes de qualquer utilização externa.',7.5,PC.mut);
   if(y>H-50){ doc.addPage(); y=30; } y+=14; doc.setDrawColor(...PC.line); doc.line(W-96,y,W-12,y); doc.setFont('helvetica','bold'); doc.setFontSize(9); doc.setTextColor(...PC.ink); doc.text(T(CFG.responsavel||''),W-54,y+5,{align:'center'}); doc.setFontSize(7.8); doc.text(T(CFG.titulo||'Contabilista Certificado'),W-54,y+9.5,{align:'center'}); doc.setFont('helvetica','normal');
   pdfFrame(doc,`${C.empresa}  ·  NIF ${C.nif}  ·  ${anos.join(' · ')}  ·  ${per}`); doc.save(`AuditNux_Analise_Financeira_${glSafe(C.empresa)}_${anos[0]}-${anos[anos.length-1]}.pdf`); }
 
@@ -6915,6 +6915,143 @@ const _apBal127=apBalanco; apBalanco=function(A,r){ const R=_apBal127.apply(this
   const sum=ks=>r2(ks.reduce((s,k)=>s+v[k],0)); v['=ac']=sum(['inv','cli','adf','est','ocr','dif','afn','ancv','cx']); v['=at']=r2(v['=anc']+v['=ac']); v['=pc']=sum(['forn','adc','estp','finc','odp','difp']); v['=p']=r2(v['=pnc']+v['=pc']);
   const cpSem=sum(['cap','acp','oic','pe','rlg','ors','rt','er','ovc','r8','rlp']); v.ajp=r2(v['=at']-v['=p']-cpSem); v['=cp']=r2(cpSem+v.ajp); v['=cpp']=r2(v['=cp']+v['=p']); R.ok=Math.abs(v['=at']-v['=cpp'])<0.005;
   R.notas=(R.notas||[]).filter(n=>!/imposto estimado do período/.test(n)); R.notas.push('Estado — imposto sobre o rendimento (241) apresentado pelo valor líquido: imposto estimado menos pagamentos por conta e retenções já registados.'); return R; };
+
+/* =========================================================================
+   1.28 — HISTÓRICO A PARTIR DA IES (empresas novas no gabinete)
+   · Na Análise plurianual, um exercício sem SAF-T de contabilidade mas com a
+     IES carregada na ficha da empresa entra com os valores da IES.
+   · A IES só tem totais anuais: os meses ficam em duodécimos e não há
+     detalhe por conta. O SAF-T, quando existir, prevalece sempre.
+   · Nada é gravado: o exercício é montado em memória a partir da ficha.
+   ========================================================================= */
+function iesUsavel(i){ return !!(i&&((i.dr&&i.dr.A5001!=null)||(i.vn!=null&&i.ativo))); }
+function iesLedger(nif,ano,f,empresa){ const i=f.ies[ano]; const d=i.dr||{}, b=i.bal||{}; const full=d.A5001!=null&&b.A5127!=null; const g=(o,k)=>+(o[k]||0);
+  const pl=[], bl=[]; const P=(id,ds,v)=>{ v=r2(v); if(Math.abs(v)>=0.005) pl.push([id,ds,v]); }; const B=(id,ds,v)=>{ v=r2(v); if(Math.abs(v)>=0.005) bl.push([id,ds,v]); };
+  let RL;
+  if(d.A5001!=null){ RL=g(d,'A5025');
+    P('711','Vendas e serviços prestados',-g(d,'A5001')); P('751','Subsídios à exploração',-g(d,'A5002')); P('785','Ganhos/perdas imputados de subsidiárias e associadas',-g(d,'A5003'));
+    P('731','Variação nos inventários da produção',-g(d,'A5004')); P('741','Trabalhos para a própria entidade',-g(d,'A5005')); P('611','Custo das mercadorias vendidas e das matérias consumidas',g(d,'A5006'));
+    P('622','Fornecimentos e serviços externos',g(d,'A5007')); P('632','Gastos com o pessoal',g(d,'A5008')); P('652','Imparidade de inventários',g(d,'A5009')); P('651','Imparidade de dívidas a receber',g(d,'A5010'));
+    P('671','Provisões',g(d,'A5011')); P('655','Imparidade de investimentos não depreciáveis',g(d,'A5012')); P('659','Outras imparidades',g(d,'A5013')); P('774','Aumentos/reduções de justo valor',-g(d,'A5014'));
+    P('788','Outros rendimentos e ganhos',-g(d,'A5015')); P('688','Outros gastos e perdas',g(d,'A5016')); P('642','Gastos de depreciação e de amortização',g(d,'A5018')); P('643','Imparidade de investimentos depreciáveis',g(d,'A5019'));
+    P('791','Juros e rendimentos similares obtidos',-g(d,'A5021')); P('691','Juros e gastos similares suportados',g(d,'A5022')); P('8121','Imposto sobre o rendimento do período',g(d,'A5024')); }
+  else { RL=+i.rl||0; const outros=(+i.ebitda||0)-((+i.vn||0)+(+i.vp||0)-(+i.cmv||0)-(+i.fse||0)-(+i.pes||0));
+    P('711','Vendas e serviços prestados',-(+i.vn||0)); P('731','Variação nos inventários da produção',-(+i.vp||0)); P('611','Custo das mercadorias vendidas e das matérias consumidas',+i.cmv||0); P('622','Fornecimentos e serviços externos',+i.fse||0); P('632','Gastos com o pessoal',+i.pes||0);
+    if(outros>=0) P('788','Outros rendimentos e gastos (IES resumida)',-outros); else P('688','Outros rendimentos e gastos (IES resumida)',-outros);
+    P('642','Depreciações e resultados financeiros (IES resumida)',(+i.ebitda||0)-(+i.rai||0)); P('8121','Imposto sobre o rendimento do período',(+i.rai||0)-RL); }
+  const sPL=pl.reduce((s,x)=>s+x[2],0), res=r2(-RL-sPL); if(Math.abs(res)>=0.005) P(res>0?'6889':'7889','Acerto de arredondamentos da IES',res);
+  if(b.A5127!=null){ const M=[['A5101','431','Ativos fixos tangíveis',1],['A5102','421','Propriedades de investimento',1],['A5103','441','Goodwill',1],['A5104','442','Ativos intangíveis',1],['A5105','371','Ativos biológicos',1],['A5106','411','Participações financeiras (equivalência patrimonial)',1],['A5107','412','Participações financeiras (outros métodos)',1],['A5108','418','Acionistas/sócios (não corrente)',1],['A5109','415','Outros ativos financeiros',1],['A5110','2741','Ativos por impostos diferidos',1],['A5111','419','Investimentos financeiros',1],
+      ['A5113','321','Inventários',1],['A5114','372','Ativos biológicos (corrente)',1],['A5115','211','Clientes',1],['A5116','228','Adiantamentos a fornecedores',1],['A5117','2431','Estado e outros entes públicos (ativo)',1],['A5118','2781','Acionistas/sócios',1],['A5119','2782','Outras contas a receber',1],['A5120','281','Diferimentos (ativo)',1],['A5121','141','Ativos financeiros detidos para negociação',1],['A5122','142','Outros ativos financeiros',1],['A5123','461','Ativos não correntes detidos para venda',1],['A5124','2783','Outros ativos correntes',1],['A5125','12','Caixa e depósitos bancários',1],
+      ['A5128','51','Capital realizado',-1],['A5129','52','Ações (quotas) próprias',-1],['A5130','53','Outros instrumentos de capital próprio',-1],['A5131','54','Prémios de emissão',-1],['A5132','551','Reservas legais',-1],['A5133','552','Outras reservas',-1],['A5134','56','Resultados transitados',-1],['A5135','571','Ajustamentos em ativos financeiros',-1],['A5136','58','Excedentes de revalorização',-1],['A5137','59','Outras variações no capital próprio',-1],['A5140','89','Dividendos antecipados',-1],
+      ['A5142','29','Provisões',-1],['A5143','2511','Financiamentos obtidos (não corrente)',-1],['A5144','292','Responsabilidades por benefícios pós-emprego',-1],['A5145','2742','Passivos por impostos diferidos',-1],['A5146','2519','Outras contas a pagar (não corrente)',-1],
+      ['A5148','221','Fornecedores',-1],['A5149','2181','Adiantamentos de clientes',-1],['A5150','2432','Estado e outros entes públicos (passivo)',-1],['A5151','2681','Acionistas/sócios (passivo)',-1],['A5152','129','Financiamentos obtidos (corrente)',-1],['A5153','2788','Outras contas a pagar',-1],['A5154','282','Diferimentos (passivo)',-1],['A5155','2682','Passivos financeiros detidos para negociação',-1],['A5156','2683','Outros passivos financeiros',-1],['A5157','2684','Passivos não correntes detidos para venda',-1],['A5158','2685','Outros passivos correntes',-1]];
+    for(const [c,id,ds,sg] of M) B(id,ds,sg*g(b,c)); }
+  else { const oa=(+i.ativo||0)-(+i.inv||0)-(+i.cli||0)-(+i.caixa||0), op=(+i.passivo||0)-(+i.forn||0)-(+i.fin||0);
+    B('321','Inventários',+i.inv||0); B('211','Clientes',+i.cli||0); B('12','Caixa e depósitos bancários',+i.caixa||0); B('431','Ativo não corrente e outros ativos (IES resumida)',oa);
+    B('51','Capital realizado',-(+i.capital||0)); B('56','Reservas e resultados transitados (IES resumida)',-((+i.cp||0)-(+i.capital||0)-RL)); B('221','Fornecedores',-(+i.forn||0)); B('2511','Financiamentos obtidos',-(+i.fin||0)); B('2788','Outros passivos (IES resumida)',-op); }
+  const acc={}; for(const [id,ds,v] of bl){ acc[id]={d:ds,o:v,cl:null,n:'',m:{}}; }
+  const T={d:'Resultado do exercício ainda não decorrido (duodécimos da IES)',o:r2(sPL+(Math.abs(res)>=0.005?res:0)),cl:null,n:'',m:{}};
+  for(const [id,ds,v] of pl){ const a=acc[id]={d:ds,o:0,cl:null,n:'',m:{}}; let ac=0;
+    for(let p=1;p<=12;p++){ const x=p<12?r2(v/12):r2(v-ac); ac=r2(ac+x); a.m[p]=x>=0?[x,0]:[0,-x]; const t=T.m[p]||(T.m[p]=[0,0]); if(x>=0) t[1]=r2(t[1]+x); else t[0]=r2(t[0]-x); } }
+  /* em duodécimos o balanço fica a 31/12: a parte do resultado anual fora do período fecha em «Ajustamentos de encerramento pendentes» */
+  return {v:1,id:nif+'_'+ano,nif,empresa:empresa||f.nome||nif,ano:String(ano),start:ano+'-01-01',end:ano+'-12-31',maxP:12,closed:true,has13:false,acc,desc:{},iva:{},aud:[],counts:{crit:0,err:0,warn:0,info:0},
+    ficheiro:i.ficheiro||('IES '+ano),carregadoEm:i.lidoEm||'',ies:true,iesFull:full,iesOk:i.drOk!==false&&i.balOk!==false}; }
+async function plIdx(){ const X=await glIndex(); const out=Object.assign({},X); let E=null; try{ E=await empLoad(); }catch(e){} E=E||S.EMP||{};
+  const nifs=new Map(); for(const m of Object.values(X)) if(!nifs.has(m.nif)) nifs.set(m.nif,m.empresa);
+  for(const [nif,emp] of nifs){ const f=E[nif]; if(!f||!f.ies) continue; for(const a of Object.keys(f.ies)){ const id=nif+'_'+a; if(out[id]||!iesUsavel(f.ies[a])) continue;
+      out[id]={id,nif,ano:String(a),empresa:emp||f.nome||nif,maxP:12,closed:true,carregadoEm:f.ies[a].lidoEm||'',ies:true}; } }
+  return out; }
+S.iesY=S.iesY||{};
+const _glLoad128=glLoad; glLoad=async function(id){ const Y=await _glLoad128.apply(this,arguments); if(Y) return Y;
+  try{ const m=String(id).match(/^(\d{9})_(\d{4})$/); if(!m) return null; let E=null; try{ E=await empLoad(); }catch(e){} E=E||S.EMP||{}; const f=E[m[1]]; const i=f&&f.ies&&f.ies[m[2]]; if(!iesUsavel(i)) return null;
+    const k=id+'|'+(i.lidoEm||''); if(S.iesY[k]) return S.iesY[k]; const X=await glIndex(); const any=Object.values(X).find(x=>x.nif===m[1]); return S.iesY[k]=iesLedger(m[1],m[2],f,any&&any.empresa); }
+  catch(e){ console.error(e); return null; } };
+plOrgTxt.ies='da IES'; plOrgCls.ies='ok';
+const _plAno128=plAno; plAno=async function(Y){ const z=await _plAno128.apply(this,arguments); if(z&&Y&&Y.ies){ z.ies=true; for(const k of ['ex','pr','am','imp']) if(z.org[k]==='saft') z.org[k]='ies'; } return z; };
+const _plCom128=plComentario; plComentario=function(C){ const out=_plCom128.apply(this,arguments); try{ const I=C.A.filter(z=>z.Y&&z.Y.ies).map(z=>z.ano); if(I.length) out.push(`Fonte: ${I.join(', ')} com valores da IES (totais anuais declarados)${C.to<12?`, comparados em duodécimos (${C.to}/12) e balanço a 31/12`:''}; os restantes exercícios do SAF-T de contabilidade.`); }catch(e){} return out; };
+const _renPl128=RENDER.plurianual; RENDER.plurianual=async function(){ const r=await _renPl128.apply(this,arguments);
+  try{ const C=S.plC, body=$('#plBody'); if(!C||!body) return r; const I=C.A.filter(z=>z.Y&&z.Y.ies); if(!I.length||$('#plIesNota')) return r;
+    const res=I.filter(z=>!z.Y.iesFull).map(z=>z.ano), bad=I.filter(z=>!z.Y.iesOk).map(z=>z.ano);
+    body.insertAdjacentHTML('beforebegin',`<div id="plIesNota" class="card" style="margin-top:12px;padding:12px 16px;border-left:4px solid var(--acc)"><b>${ico('file')} ${I.map(z=>z.ano).join(', ')}: valores da IES</b>
+      <div class="hint" style="margin-top:4px">Estes exercícios não têm SAF-T de contabilidade no programa: entram com os totais anuais da IES carregada na ficha da empresa. Os meses ficam em duodécimos e não há detalhe por conta (RAI mensal, variações por conta e auditoria desses anos são apenas indicativos). Se carregar depois o SAF-T desse ano, passa a ser usado o SAF-T.${res.length?`<br><b>${res.join(', ')}:</b> IES carregada numa versão anterior (só com o resumo) — volte a carregar o PDF da IES em Empresas para ter a demonstração completa.`:''}${bad.length?`<br><b>${bad.join(', ')}:</b> os totais lidos da IES não batem certo — confirme na ficha da empresa.`:''}</div></div>`); }catch(e){ console.error(e); }
+  return r; };
+
+/* continuidade entre anos quando há IES: o exercício da IES não tem saldos de abertura próprios; se o ano seguinte tiver SAF-T,
+   compara-se a abertura desse ano com o balanço da IES, rubrica a rubrica (confirma o trabalho do contabilista anterior) */
+const _glCross128=glCross; glCross=function(Y,Yp){ if(!Y||!Yp||!(Y.ies||Yp.ies)) return _glCross128.apply(this,arguments); if(Y.ies) return null;
+  try{ const fim=apBalanco(apAccFromBal(Yp,glBal(Yp,1,12,1)),null).v, ab=apBalanco(apAccFromBal(Y,glBal(Y,1,0,0)),null).v; const fora=new Set(['rt','rlp','r8','ajp','ovc','=cpp','=anc','=ac','=pnc','=pc']); const it=[];
+    for(const [k,l] of AP_BAL){ if(k==='h'||fora.has(k)) continue; const o=r2(ab[k]||0), c=r2(fim[k]||0); if(Math.abs(o-c)>=1) it.push({a:k,m:`${l}: abertura ${Y.ano} ${n2(o)} · IES ${Yp.ano} ${n2(c)}`,v:r2(o-c)}); }
+    return {id:'X01',sev:'err',t:`Saldos de abertura de ${Y.ano} diferentes do balanço da IES de ${Yp.ano}`,h:'Comparação por rubricas do balanço: a abertura do SAF-T tem de coincidir com o balanço final declarado na IES do ano anterior.',n:it.length,items:it}; }
+  catch(e){ console.error(e); return null; } };
+
+/* =========================================================================
+   1.29 — TRAVÃO DO PERÍODO NAS DEMONSTRAÇÕES & IRC + TRIBUTAÇÕES AUTÓNOMAS
+   · O balancete nunca passa do último mês com lançamentos completos na
+     contabilidade (o mês que o programa deteta no SAF-T), seja qual for a
+     faturação carregada. Ir além disso só com confirmação expressa.
+   · Faixa fixa com o período da análise; PDF bloqueado se a data de
+     referência não corresponder ao período do balancete.
+   · Tributações autónomas: lista do art. 88.º CIRC com a taxa preenchida
+     (editável — a taxa escrita à frente prevalece).
+   ========================================================================= */
+S.apForcaMes=S.apForcaMes||{};
+async function apUltMes(nif,ano){ try{ const X=await glIndex(); const m=X[nif+'_'+ano]; return m?(+m.maxP||12):12; }catch(e){ return 12; } }
+const _apFromSaft129=apFromSaft; apFromSaft=async function(nif,ano,to,enc,keep){ const ult=await apUltMes(nif,ano); let t=+to||ult;
+  if(t>ult&&!S.apForcaMes[nif+'_'+ano+'_'+t]){ toast(`${ico('alert')} A contabilidade de ${ano} só tem lançamentos completos até ${GL_MES[ult-1].toLowerCase()}: a análise fica até ${GL_MES[ult-1].toLowerCase()} (e não até ${GL_MES[t-1].toLowerCase()}).`,'err'); t=ult; if(S.apSel&&S.apSel.nif===nif&&String(S.apSel.ano)===String(ano)) S.apSel.to=t; }
+  const ap=await _apFromSaft129.call(this,nif,ano,t,t===12?enc:0,keep); if(ap&&ap.src) ap.src.ult=ult; return ap; };
+const _apTabBal129=apTabBal; apTabBal=async function(el){ await _apTabBal129.apply(this,arguments);
+  try{ const sel=S.apSel, sT=$('#abT',el); if(!sel||!sT) return; const ult=await apUltMes(sel.nif,sel.ano);
+    [...sT.options].forEach(o=>{ const v=+o.value; if(v>ult){ o.textContent=GL_MES[v-1]+' — sem lançamentos completos'; o.style.color='#9aa4b2'; } else if(v===ult) o.textContent=GL_MES[v-1]+' — último mês lançado'; });
+    sT.onchange=e=>{ const v=+e.target.value; const k=sel.nif+'_'+sel.ano+'_'+v;
+      if(v>ult&&!confirm(`ATENÇÃO: a contabilidade de ${sel.ano} só tem lançamentos completos até ${GL_MES[ult-1].toUpperCase()}.\n\nSe analisar até ${GL_MES[v-1].toUpperCase()}, os meses seguintes entram com o que estiver no SAF-T de contabilidade (incompleto). As vendas dos SAF-T de faturação NÃO entram na análise.\n\nQuer mesmo analisar até ${GL_MES[v-1].toLowerCase()}?`)){ sel.to=ult; apTabBal(el); return; }
+      if(v>ult) S.apForcaMes[k]=1; sel.to=v; apTabBal(el); };
+    const hint=sT.closest('.toolbar'); if(hint&&!$('#abUlt',el)) hint.insertAdjacentHTML('afterend',`<p id="abUlt" class="hint" style="margin:6px 0 0"><b>${ico('check')} Contabilidade de ${esc(sel.ano)} lançada até ${GL_MES[ult-1].toLowerCase()}.</b> A análise nunca passa desse mês sem a sua confirmação.</p>`); }
+  catch(e){ console.error(e); } };
+function apPerTxt(ap){ if(!ap||!ap.src||ap.src.kind!=='saft') return null; const to=+ap.src.to||12; return {to,ult:ap.src.ult||to,txt:`janeiro a ${GL_MES[to-1].toLowerCase()} de ${ap.ano}`}; }
+function apDataOk(ap){ const P=apPerTxt(ap); if(!P) return true; return String(ap.data||'').slice(0,7)===ap.ano+'-'+String(P.to).padStart(2,'0'); }
+const _renAp129=RENDER.apuramento; RENDER.apuramento=async function(){ const r=await _renAp129.apply(this,arguments);
+  try{ const ap=S.ap, P=apPerTxt(ap), el=$('#v-apuramento'), bar=el&&el.querySelector('.pbar'); if(!P||!bar||$('#apPerBar',el)) return r;
+    const ok=apDataOk(ap), alem=P.to>P.ult;
+    bar.insertAdjacentHTML('afterend',`<div id="apPerBar" class="card" style="margin-top:12px;padding:12px 16px;border-left:5px solid ${ok&&!alem?'#d4a017':'var(--crit)'};display:flex;gap:14px;align-items:center;flex-wrap:wrap">
+      <div style="flex:1;min-width:260px"><div style="font-size:15px"><b>${ico('layers')} Período da análise: ${esc(P.txt)}</b></div>
+      <div class="hint" style="margin-top:2px">Balancete do SAF-T de contabilidade · contabilidade lançada até ${GL_MES[P.ult-1].toLowerCase()} · os SAF-T de faturação não entram nestes valores.</div>
+      ${alem?`<div class="st-crit" style="margin-top:4px"><b>${ico('alert')} Vai além do último mês lançado (${GL_MES[P.ult-1].toLowerCase()}) — confirmado por si no passo 1.</b></div>`:''}
+      ${ok?'':`<div class="st-crit" style="margin-top:4px"><b>${ico('alert')} A data de referência (${esc(dtPT(ap.data))}) não corresponde ao período do balancete (até ${GL_MES[P.to-1].toLowerCase()}). O relatório PDF fica bloqueado até acertar.</b></div>`}</div>
+      ${ok?'':`<button class="btn pri" id="apPerFix">${ico('check')} Acertar a data para ${esc(dtPT(lastDay(ap.ano+'-'+String(P.to).padStart(2,'0'))))}</button>`}</div>`);
+    if($('#apPerFix',el)) $('#apPerFix',el).onclick=()=>{ ap.data=lastDay(ap.ano+'-'+String(P.to).padStart(2,'0')); RENDER.apuramento(); }; }
+  catch(e){ console.error(e); } return r; };
+const _apPdf129=apPdf; apPdf=async function(){ const ap=S.ap; if(ap&&!apDataOk(ap)){ const P=apPerTxt(ap); return toast(`Relatório não gerado: a data de referência (${esc(dtPT(ap.data))}) não corresponde ao balancete (até ${GL_MES[P.to-1].toLowerCase()} de ${ap.ano}). Use o botão «Acertar a data» na faixa do período.`,'err'); } return _apPdf129.apply(this,arguments); };
+const _apSave129=apSave; apSave=async function(silent){ const ap=S.ap; if(ap&&!apDataOk(ap)){ const P=apPerTxt(ap); if(!confirm(`A data de referência (${dtPT(ap.data)}) não corresponde ao balancete (até ${GL_MES[P.to-1].toLowerCase()} de ${ap.ano}).\n\nGuardar mesmo assim?`)) return; } return _apSave129.apply(this,arguments); };
+
+/* ---------- Tributações autónomas — art. 88.º CIRC (redação de 2026, Lei n.º 73-A/2025) ---------- */
+const TA_CAT=[
+ ['v8','Viaturas ligeiras de passageiros, mercadorias (IV) ou motos — custo de aquisição inferior a 37 500 €','n.º 3, a)',0.08],
+ ['v25','Viaturas ligeiras — custo de aquisição de 37 500 € a menos de 45 000 €','n.º 3, b)',0.25],
+ ['v32','Viaturas ligeiras — custo de aquisição de 45 000 € ou mais','n.º 3, c)',0.32],
+ ['h25','Viaturas híbridas plug-in ou a GNV — custo inferior a 37 500 €','n.º 18, a)',0.025],
+ ['h75','Viaturas híbridas plug-in ou a GNV — custo de 37 500 € a menos de 45 000 €','n.º 18, b)',0.075],
+ ['h15','Viaturas híbridas plug-in ou a GNV — custo de 45 000 € ou mais','n.º 18, c)',0.15],
+ ['el10','Viaturas 100% elétricas — custo de aquisição acima de 62 500 €','n.º 20',0.10],
+ ['rep','Despesas de representação','n.º 7',0.10],
+ ['ajc','Ajudas de custo e quilómetros em viatura própria do trabalhador (não faturados a clientes)','n.º 9',0.05],
+ ['dnd','Despesas não documentadas','n.º 1',0.50],
+ ['dnd70','Despesas não documentadas — entidades isentas ou sem atividade comercial, industrial ou agrícola','n.º 2',0.70],
+ ['par35','Pagamentos a entidades em regime fiscal claramente mais favorável (sem prova da operação)','n.º 8',0.35],
+ ['par55','Pagamentos a regime fiscal mais favorável — entidades isentas ou sem atividade comercial','n.º 8',0.55],
+ ['ges','Indemnizações e bónus/remunerações variáveis a gestores, administradores ou gerentes','n.º 13',0.35],
+ ['luc','Lucros distribuídos a entidades isentas de IRC (total ou parcialmente)','n.º 11',0.23],
+ ['out','Outra (escreva a descrição e a taxa)','',null]];
+const taCat=k=>TA_CAT.find(c=>c[0]===k);
+const _apRows129=apRows; apRows=function(list,kind){ if(kind!=='aut') return _apRows129.apply(this,arguments);
+  return list.map((x,i)=>{ const c=x.cat?taCat(x.cat):null; const leg=c&&c[3]!=null&&Math.abs(apRate(x.taxa)-c[3])>1e-9;
+    return `<div style="margin:0 0 10px;padding:10px 12px;border:1px solid var(--line2);border-radius:12px"><div class="toolbar" style="margin:0 0 6px"><select class="inp grow" data-tacat="${i}"><option value="">Escolher a categoria (art. 88.º CIRC)…</option>${TA_CAT.map(([k,l,n,t])=>`<option value="${k}" ${x.cat===k?'selected':''}>${t!=null?apPct(t)+' · ':''}${esc(l)}${n?' — '+n:''}</option>`).join('')}</select></div>
+     <div class="toolbar" style="margin:0"><input class="inp grow" data-ap="autonomas.${i}.desc" type="text" value="${esc(x.desc||'')}" placeholder="Descrição (ex.: viatura 00-AA-00)"><input class="inp" style="width:160px" data-ap="autonomas.${i}.base" type="number" step="0.01" value="${x.base||''}" placeholder="Encargos €"><input class="inp" style="width:90px" data-ap="autonomas.${i}.taxa" data-pct="1" type="text" inputmode="decimal" value="${apPctIn(x.taxa)}" placeholder="Taxa"><b>%</b><button class="btn sm danger" data-rm="autonomas.${i}">${ico('x')}</button></div>
+     ${leg?`<div class="hint st-warn" style="margin-top:4px">Taxa alterada à mão (a da lista é ${apPct(c[3])}) — prevalece a sua.</div>`:''}</div>`; }).join(''); };
+const _apTabFisc129=apTabFisc; apTabFisc=function(el){ _apTabFisc129.apply(this,arguments);
+  try{ $$('[data-tacat]',el).forEach(sl=>sl.onchange=()=>{ const i=+sl.dataset.tacat, a=S.ap.autonomas[i], c=taCat(sl.value); if(!a) return; a.cat=sl.value||'';
+      if(c){ if(c[3]!=null) a.taxa=c[3]; if(!a.desc||TA_CAT.some(t=>t[1]===a.desc)) a.desc=c[0]==='out'?'':c[1]; } apTabFisc(el); });
+    const add=$('[data-add="autonomas"]',el); if(add&&!$('#taNota',el)) add.insertAdjacentHTML('afterend',`<p id="taNota" class="hint" style="margin-top:8px">Taxas de 2026 (art. 88.º do CIRC, com a Lei n.º 73-A/2025). Escolha a categoria e a taxa é preenchida; se a lei mudar, escreva a taxa certa à frente — a sua taxa prevalece. Nas viaturas, os encargos incluem depreciações, rendas, seguros, manutenção, combustível e impostos. O agravamento de 10 p.p. por prejuízo não se aplica em 2026 a quem teve lucro tributável num dos 3 anos anteriores e entregou a tempo a Modelo 22 e a IES dos 2 anos anteriores, nem no ano de início de atividade e no seguinte.</p>`); }
+  catch(e){ console.error(e); } };
 </script>
 </body>
 </html>
