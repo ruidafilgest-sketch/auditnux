@@ -364,6 +364,12 @@ html.modo-painel #login,html.modo-painel #app{display:none!important}
 
 .side-foot .copy{order:9;font-size:10.5px;color:var(--ink2);opacity:.75;letter-spacing:.02em;text-align:center;padding-top:4px;border-top:1px dashed var(--line)}
 .login-copy{text-align:center;font-size:11px;color:var(--ink2);opacity:.8;margin-top:14px;letter-spacing:.02em}
+
+/* 1.27 — campos para escrever valores em fundo branco */
+input.inp:not([disabled]):not([type=checkbox]):not([type=radio]),textarea.inp:not([disabled]){background:#FFFFFF!important;color:#0B1324!important;border:1.5px solid #8FB3DA!important;font-weight:600}
+input.inp:not([disabled]):focus,textarea.inp:not([disabled]):focus{border-color:#0891B2!important;box-shadow:0 0 0 3px rgba(34,211,238,.35)!important}
+input.inp::placeholder,textarea.inp::placeholder{color:#7C8799!important;font-weight:500}
+input.inp[disabled]{opacity:.7}
 </style>
 </head>
 <body>
@@ -760,7 +766,7 @@ const FIREBASE_CONFIG = {
   messagingSenderId: "11672772536",
   appId: "1:11672772536:web:a31cbf0dc84dc75cfe794d"
 };
-const APP_VERSION='1.26.0';
+const APP_VERSION='1.27.0';
 /* Conta do gabinete (administradora da plataforma). Tem de ser igual ao email nas regras do Firestore. */
 const ADMIN_EMAIL = 'dafilgest.sistemas@gmail.com';
 const PRESET_ADMIN = { gabinete:'Dafilgest — Gabinete de Contabilidade, Unipessoal, Lda.', responsavel:'Rui Gonçalves', titulo:'Contabilista Certificado — Inscrito na OCC 46003', operadores:['Rui','Beatriz','Filipa'] };
@@ -3940,7 +3946,7 @@ function apPdf(){ const {ap,r,D,Bl,R,D2,B2,dc}=apAll(); if(!ap.accounts.length) 
   y=pdfH(doc,y,'Apuramento do imposto (estimativa)'); const P=r.paramsIRC;
   y=pdfTable(doc,y,['Rubrica','Valor'],[['Resultado contabilístico',n2(r.resultadoContabilistico)],...r.correcoes.map(c=>[(c.tipo==='acrescimo'?'+ ':'- ')+(c.desc||'(sem descrição)'),n2(c.valor)]),[{content:'Lucro tributável / Prejuízo fiscal',styles:{fontStyle:'bold'}},{content:n2(r.lucroTributavel),styles:{fontStyle:'bold'}}],['- Dedução de prejuízos fiscais (FIFO)',n2(r.dedPrej.deduzido)],[{content:'Matéria coletável',styles:{fontStyle:'bold'}},{content:n2(r.materiaColetavel),styles:{fontStyle:'bold'}}],
     [`IRC ${P.isPME?`(${apPct(P.taxaPME)} até ${n0(P.limiarPME)} EUR + ${apPct(P.taxaGeral)})`:`(${apPct(P.taxaGeral)})`}`,n2(r.irc)],['Derrama municipal',n2(r.derramaMunicipal)],['Derrama estadual',n2(r.derramaEstadual)],['Tributações autónomas'+(r.agravamento?' (agravadas +10 p.p.)':''),n2(r.totalAutonomas)],
-    [{content:'Total estimado de imposto',styles:{fontStyle:'bold'}},{content:n2(r.totalImposto),styles:{fontStyle:'bold'}}],[{content:'Resultado líquido estimado',styles:{fontStyle:'bold'}},{content:n2(r.resultadoLiquidoFinal),styles:{fontStyle:'bold'}}]],{columnStyles:{1:{halign:'right',cellWidth:34}}});
+    [{content:'Total estimado de imposto',styles:{fontStyle:'bold'}},{content:n2(r.totalImposto),styles:{fontStyle:'bold'}}],[{content:'Resultado líquido estimado',styles:{fontStyle:'bold'}},{content:n2(r.resultadoLiquidoFinal),styles:{fontStyle:'bold'}}],...ppcLinhasPdf(ap,r)],{columnStyles:{1:{halign:'right',cellWidth:34}}});
   if(r.prejuizos.length){ y=pdfH(doc,y,'Prejuízos fiscais — utilização (art.º 52.º CIRC)'); y=pdfTable(doc,y,['Ano','Disponível','Utilizado','Por reportar'],r.prejuizos.slice().sort((a,b)=>a.ano-b.ano).map(p=>{ const d=r.dedPrej.detalhe.find(x=>x.ano===p.ano); return [String(p.ano),n2(p.valor),n2(d?d.usado:0),n2(p.valor-(d?d.usado:0))]; }),{columnStyles:{1:{halign:'right'},2:{halign:'right'},3:{halign:'right'}}}); }
   if(ap.comp.resumo2){ const c=ap.comp, R2=c.resumo2, mes=+String(ap.data).slice(5,7)||12, fa=c.modo==='duodecimos'?mes/12:1, v=Bl.v; y=pdfH(doc,y,'Comparativo com o ano anterior');
     const lr=(l,a,b)=>[l,n2(a),n2(b),b?((a-b)/Math.abs(b)*100).toFixed(1).replace('.',',')+'%':''];
@@ -6846,6 +6852,69 @@ const _apTabExistAm=apTabExist; apTabExist=function(el){ _apTabExistAm.apply(thi
   $('#amB').onchange=e=>{ ap.existencias.amortBase=e.target.value; RENDER.apuramento(); };
   inp.addEventListener('input',()=>{ const c=$('#amC'); if(c) c.textContent=eur(amConsiderado(ap)); });
   if(ap._antes126&&+ap.existencias.amort&&m<12&&amBase(ap)==='ex'&&!ap._avisado126){ ap._avisado126=1; toast(`${ico('alert')} Esta análise foi guardada antes da versão 1.26: as amortizações passam a ser lidas como valor do exercício e consideradas em ${m}/12. Os resultados podem diferir do PDF emitido antes. Se o valor era só do período, escolha «só do período» no passo 2.`,'ok'); } };
+
+/* =========================================================================
+   1.27 — PAGAMENTOS POR CONTA EFETUADOS E IRC A PAGAR / A RECUPERAR
+   · Lê do SAF-T de contabilidade os pagamentos por conta, o pagamento
+     adicional e as retenções do ano (contas configuráveis por análise,
+     por defeito 2411, 2413 e 2412) — com campo para confirmar ou corrigir.
+   · IRC estimado − PPC − PAC − retenções = IRC a pagar / a recuperar
+     (ecrã, PDF da análise).
+   · Balanço: a conta 241 (Estado — imposto sobre o rendimento) passa a ser
+     apresentada pelo valor líquido do imposto estimado.
+   · Base dos pagamentos por conta do ano: IRC liquidado do ano anterior;
+     quando vem da IES (imposto total) fica assinalado «a confirmar».
+   ========================================================================= */
+const ppcNum=v=>{ const x=parseFloat(String(v==null?'':v).replace(/\s/g,'').replace(/\.(?=\d{3}(\D|$))/g,'').replace(',','.')); return isNaN(x)?0:x; };
+async function ppcEfetuados(ap){ const P=ap.ppc||(ap.ppc={}); P.cPpc=P.cPpc||'2411'; P.cPac=P.cPac||'2413'; P.cRet=P.cRet||'2412'; const out={ppc:0,pac:0,ret:0,fonte:'balancete'};
+  const mov=(pre,B)=>{ if(!pre) return 0; let s=0; for(const id in B) if(id.startsWith(pre)) s+=B[id].d-B[id].c; return r2(s); };
+  try{ if(ap.src&&ap.src.kind==='saft'){ const Y=await glLoad(ap.src.nif+'_'+ap.src.ano); if(Y){ const B=glBal(Y,1,+ap.src.to||Y.maxP||12,0); out.ppc=mov(P.cPpc,B); out.pac=mov(P.cPac,B); out.ret=mov(P.cRet,B); out.fonte='SAF-T (movimentos do ano)'; return out; } } }catch(e){ console.error(e); }
+  const sal=pre=>pre?r2(ap.accounts.filter(a=>a.conta.startsWith(pre)).reduce((s,a)=>s+a.saldo,0)):0; out.ppc=sal(P.cPpc); out.pac=sal(P.cPac); out.ret=sal(P.cRet); return out; }
+async function ppcLerEfetuados(ap,forcar){ const P=ap.ppc||(ap.ppc={}); if(P._ef&&!forcar) return P; const E=await ppcEfetuados(ap); P._ef=1; P.efFonte=E.fonte;
+  if(P.efPpcM!==1) P.efPpc=Math.max(0,E.ppc); if(P.efPacM!==1) P.efPac=Math.max(0,E.pac); if(P.efRetM!==1){ P.efRet=Math.max(0,E.ret); P.retA=P.efRet; } P.efLidos=E; return P; }
+function ppcLiquido(ap,r){ const P=ap.ppc||{}; const imp=r.totalImposto||0; const ppc=+P.efPpc||0, pac=+P.efPac||0, ret=+P.efRet||0; return {imp,ppc,pac,ret,liq:r2(imp-ppc-pac-ret)}; }
+function ppcLinhasPdf(ap,r){ const P=ap.ppc; if(!P||P.efPpc==null) return []; const L=ppcLiquido(ap,r); const b=t=>({content:t,styles:{fontStyle:'bold'}});
+  return [['− Pagamentos por conta efetuados',n2(L.ppc)],['− Pagamento adicional por conta efetuado',n2(L.pac)],['− Retenções na fonte suportadas',n2(L.ret)],[b(L.liq>=0?'IRC estimado a pagar':'IRC estimado a recuperar'),b(n2(Math.abs(L.liq)))]]; }
+const _ppcPrefill127=ppcPrefill; ppcPrefill=async function(ap){ const P=await _ppcPrefill127.apply(this,arguments); if(/IES/.test(P.fonte||'')&&!P.colConf) P.colAviso=1; await ppcLerEfetuados(ap); return P; };
+ppcDraw=function(box){ const ap=S.ap, P=ap.ppc, r=apCalc(ap), C=ppcCalc(ap,r), L=ppcLiquido(ap,r); const ant=+ap.ano-1;
+  const val=v=>(+v||0).toFixed(2).replace('.',',');
+  const inp=(k,l,h,w)=>`<label class="fld">${l}<input class="inp mono" data-ppc="${k}" value="${val(P[k])}" style="max-width:${w||170}px;text-align:right">${h?`<span class="hint" style="text-transform:none;letter-spacing:0">${h}</span>`:''}</label>`;
+  const cta=(k,l)=>`<label class="fld" style="max-width:110px">${l}<input class="inp mono" data-pcc="${k}" value="${esc(P[k]||'')}" style="max-width:100px"></label>`;
+  const aviso=P.colAviso?`<div class="box" style="margin-top:10px;padding:10px 12px;border-radius:10px;border:1px solid var(--warn);background:color-mix(in srgb,var(--warn) 10%,transparent)">${ico('alert')} <b>Valor assumido, a confirmar:</b> ${esc(fmtN(P.coleta))} € vem da IES de ${ant} (imposto total da DR, que inclui derramas e tributações autónomas). A base legal é o <b>IRC liquidado de ${ant}</b> (Modelo 22 de ${ant}), sem derramas nem tributações autónomas. Corrija o valor e ele deixa de ser assumido.</div>`:'';
+  box.innerHTML=`<div class="card" style="margin-top:16px"><h3>${ico('scale')} Pagamentos por conta de ${ap.ano} <span class="r"><span class="badge b-info">art. 104.º a 107.º CIRC</span></span></h3>
+   <p class="hint" style="margin-top:-4px">Os pagamentos por conta de ${ap.ano} calculam-se com o imposto do ano anterior (${ant}), liquidado no Modelo 22 entregue em ${ap.ano}. Por isso os campos abaixo referem ${ant}.</p>
+   <div class="grid g4">${inp('coleta',`IRC liquidado de ${ant}`,esc(P.colAviso?'assumido da IES — confirme':(P.fonte||'')))}${inp('ret',`Retenções suportadas em ${ant}`)}${inp('vn',`Volume de negócios de ${ant}`,'até 500 000 €: 80% · acima: 95%')}${inp('lt',`Lucro tributável de ${ant}`,'só conta acima de 1 500 000 € (pagamento adicional)')}</div>${aviso}
+   ${C.disp?`<p class="hint" style="margin-top:10px">${ico('check')} Imposto de ${ant} inferior a 200 €: não há pagamentos por conta em ${ap.ano}.</p>`:`
+   <div class="tbl-wrap" style="margin-top:12px"><table class="t"><thead><tr><th>Prestação</th><th>Prazo</th><th class="num">Pagamento por conta</th>${C.pac?'<th class="num">Pagamento adicional</th>':''}</tr></thead><tbody>
+    ${C.datas.map((d,i)=>`<tr><td>${i+1}.ª</td><td>${dtPT(d)}</td><td class="num">${eur(i===2?C.terc:C.each)}${i===2&&C.terc<C.each?` <span class="hint">(normal: ${eur(C.each)})</span>`:''}</td>${C.pac?`<td class="num">${eur(C.pacE)}</td>`:''}</tr>`).join('')}
+    <tr class="glagg"><td colspan="2"><b>Total</b></td><td class="num"><b>${eur(C.each*2+C.terc)}</b></td>${C.pac?`<td class="num"><b>${eur(C.pac)}</b></td>`:''}</tr></tbody></table></div>
+   <div class="row" style="margin-top:10px;gap:10px;align-items:center"><label class="chk"><input type="checkbox" id="ppcAn" ${P.anual?'checked':''}> Anualizar o apuramento para a limitação do 3.º pagamento</label><span class="hint">IRC estimado de ${ap.ano} para este efeito: <b>${eur(C.est)}</b>${C.fac>1?` (× 12/${C.to})`:''}</span></div>
+   <div class="box" style="margin-top:10px;padding:10px 12px;border-radius:10px;background:var(--bg2)">${C.terc<C.each?`${ico('alert')} <b>${C.terc===0?'O 3.º pagamento pode não ser efetuado':'O 3.º pagamento pode ser limitado a '+eur(C.terc)}</b>: os dois primeiros (${eur(C.each*2)}) já cobrem ${C.terc===0?'todo ':'parte d'}o imposto estimado (art. 107.º CIRC). Se o imposto final ficar acima do estimado, pode haver juros compensatórios.`:`${ico('check')} Pelo imposto estimado, os três pagamentos por conta são necessários.`}</div>`}</div>
+  <div class="card" style="margin-top:16px"><h3>${ico('check')} IRC a pagar ou a recuperar — ${ap.ano}</h3>
+   <p class="hint" style="margin-top:-4px">Pagamentos e retenções já registados na contabilidade de ${ap.ano} (${esc(P.efFonte||'balancete')}). Corrija se faltar algum lançamento.</p>
+   <div class="grid g3">${inp('efPpc',`Pagamentos por conta efetuados em ${ap.ano}`,`conta ${esc(P.cPpc)}${P.efPpcM===1?' · indicado à mão':''}`)}${inp('efPac',`Pagamento adicional efetuado em ${ap.ano}`,`conta ${esc(P.cPac)}${P.efPacM===1?' · indicado à mão':''}`)}${inp('efRet',`Retenções na fonte suportadas em ${ap.ano}`,`conta ${esc(P.cRet)}${P.efRetM===1?' · indicado à mão':''}`)}</div>
+   <div class="tbl-wrap" style="margin-top:12px;max-height:none"><table class="t"><tbody>
+    <tr><td>Total estimado de imposto (IRC, derramas, tributações autónomas)</td><td class="num">${eur(L.imp)}</td></tr>
+    <tr><td>− Pagamentos por conta efetuados</td><td class="num">${eur(L.ppc)}</td></tr><tr><td>− Pagamento adicional por conta efetuado</td><td class="num">${eur(L.pac)}</td></tr><tr><td>− Retenções na fonte suportadas</td><td class="num">${eur(L.ret)}</td></tr>
+    <tr class="glagg"><td><b>${L.liq>=0?'IRC estimado a pagar':'IRC estimado a recuperar'}</b></td><td class="num"><b class="${L.liq>=0?'':'st-ok'}">${eur(Math.abs(L.liq))}</b></td></tr></tbody></table></div>
+   <details style="margin-top:10px"><summary class="hint" style="cursor:pointer">Contas usadas (alterar se a empresa usar outras subcontas)</summary><div class="row" style="gap:10px;margin-top:8px">${cta('cPpc','Pag. por conta')}${cta('cPac','Pag. adicional')}${cta('cRet','Retenções')}<button class="btn sm" id="ppcRel" style="margin-top:14px">${ico('undo')} Voltar a ler do SAF-T</button></div></details>
+   <p class="hint" style="margin-top:8px">O balanço apresenta a conta 241 (Estado — imposto sobre o rendimento) pelo valor líquido: imposto estimado menos pagamentos por conta e retenções.</p></div>`;
+  $$('[data-ppc]',box).forEach(i=>i.onchange=()=>{ const k=i.dataset.ppc; P[k]=ppcNum(i.value); if(k==='coleta'){ P.colAviso=0; P.colConf=1; P.fonte='indicado'; } if(k==='efPpc') P.efPpcM=1; if(k==='efPac') P.efPacM=1; if(k==='efRet'){ P.efRetM=1; P.retA=P.efRet; } ppcDraw(box); });
+  $$('[data-pcc]',box).forEach(i=>i.onchange=async()=>{ P[i.dataset.pcc]=i.value.trim(); P.efPpcM=0; P.efPacM=0; P.efRetM=0; await ppcLerEfetuados(ap,true); ppcDraw(box); });
+  if($('#ppcRel',box)) $('#ppcRel',box).onclick=async()=>{ P.efPpcM=0; P.efPacM=0; P.efRetM=0; await ppcLerEfetuados(ap,true); ppcDraw(box); };
+  if($('#ppcAn',box)) $('#ppcAn',box).onchange=e=>{ P.anual=e.target.checked; ppcDraw(box); }; };
+const fmtN=v=>n2(+v||0);
+/* garantir os valores efetuados também no PDF, mesmo sem abrir o passo 6 */
+const _apPdf127=apPdf; apPdf=async function(){ try{ if(S.ap&&S.ap.nif){ await ppcPrefill(S.ap); } }catch(e){} return _apPdf127.apply(this,arguments); };
+/* balanço: 241 pelo valor líquido */
+const _apBal127=apBalanco; apBalanco=function(A,r){ const R=_apBal127.apply(this,arguments); if(!r) return R; const v=R.v; let pos=0,neg=0,net=0;
+  for(const a of A){ if(!a.conta.startsWith('241')) continue; net+=a.saldo; if(a.saldo>0) pos+=a.saldo; else neg+=-a.saldo; }
+  const s812=A.filter(a=>a.conta.startsWith('812')).reduce((s,a)=>s+a.saldo,0); const impDiff=r2(r.totalImposto-s812);
+  if(Math.abs(pos)<0.005&&Math.abs(neg)<0.005) return R;
+  v.est=r2(v.est-pos); v.estp=r2(v.estp-neg-impDiff); const liq=r2(net-impDiff); if(liq>=0) v.est=r2(v.est+liq); else v.estp=r2(v.estp-liq);
+  const sum=ks=>r2(ks.reduce((s,k)=>s+v[k],0)); v['=ac']=sum(['inv','cli','adf','est','ocr','dif','afn','ancv','cx']); v['=at']=r2(v['=anc']+v['=ac']); v['=pc']=sum(['forn','adc','estp','finc','odp','difp']); v['=p']=r2(v['=pnc']+v['=pc']);
+  const cpSem=sum(['cap','acp','oic','pe','rlg','ors','rt','er','ovc','r8','rlp']); v.ajp=r2(v['=at']-v['=p']-cpSem); v['=cp']=r2(cpSem+v.ajp); v['=cpp']=r2(v['=cp']+v['=p']); R.ok=Math.abs(v['=at']-v['=cpp'])<0.005;
+  R.notas=(R.notas||[]).filter(n=>!/imposto estimado do período/.test(n)); R.notas.push('Estado — imposto sobre o rendimento (241) apresentado pelo valor líquido: imposto estimado menos pagamentos por conta e retenções já registados.'); return R; };
 </script>
 </body>
 </html>
