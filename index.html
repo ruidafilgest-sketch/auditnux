@@ -766,7 +766,7 @@ const FIREBASE_CONFIG = {
   messagingSenderId: "11672772536",
   appId: "1:11672772536:web:a31cbf0dc84dc75cfe794d"
 };
-const APP_VERSION='1.32.0';
+const APP_VERSION='1.33.0';
 /* Conta do gabinete (administradora da plataforma). Tem de ser igual ao email nas regras do Firestore. */
 const ADMIN_EMAIL = 'dafilgest.sistemas@gmail.com';
 const PRESET_ADMIN = { gabinete:'Dafilgest — Gabinete de Contabilidade, Unipessoal, Lda.', responsavel:'Rui Gonçalves', titulo:'Contabilista Certificado — Inscrito na OCC 46003', operadores:['Rui','Beatriz','Filipa'] };
@@ -7419,6 +7419,151 @@ const _renAp132=RENDER.apuramento; RENDER.apuramento=async function(){ const r=a
     sv.insertAdjacentHTML('beforebegin',`<button class="btn sm gold" id="apPed" title="Lista do que falta pedir ao cliente">${ico('file')} Pedir ao cliente</button>`);
     $('#apPed',bar).onclick=async()=>{ const Y=await glLoad(ap.src.nif+'_'+ap.src.ano); const Yp=await glLoad(ap.src.nif+'_'+(+ap.src.ano-1)); if(Y) pedirModal(Y,Yp&&!Yp.ies?Yp:null,+ap.src.to||Y.maxP,ap); }; }
   catch(e){ console.error(e); } return r; };
+
+/* =========================================================================
+   1.33 — INÍCIO: o painel de entrada do gabinete
+   · Abre ao entrar (o «Painel do ficheiro» só aparece depois de carregar
+     um SAF-T de faturação). Saudação, relógio, calendário do mês com as
+     obrigações, saúde da carteira, KPIs, próximas obrigações, faturação da
+     carteira, trabalho recente e alertas — tudo com dados já guardados.
+   ========================================================================= */
+if(GL_META.indexOf('rn')<0) GL_META.push('rn');
+const _glBuild133=glBuild; glBuild=function(R){ const Y=_glBuild133.apply(this,arguments); try{ if(Y.risco) Y.rn=Y.risco.n; }catch(e){} return Y; };
+VIEWS.inicio=['Início','O seu gabinete hoje'];
+if(typeof MENU_TXT!=='undefined') MENU_TXT.inicio='Início';
+if(typeof MENU_G!=='undefined'){ const g=MENU_G.find(x=>x.id==='cmd'); if(g){ g.v=g.v.filter(v=>v!=='inicio'); g.v.unshift('inicio'); } }
+(function(){ const nav=$('#nav'); if(nav&&!$('.nav[data-v="inicio"]')){ nav.insertAdjacentHTML('afterbegin',`<div class="nav" data-v="inicio"><svg class="i"><use href="#i-dash"/></svg>Início</div>`); $('.nav[data-v="inicio"]').onclick=()=>go('inicio'); }
+  const pn=$('.nav[data-v="painel"]'); if(pn) pn.style.display='none';
+  const c=$('.content'); if(c&&!$('#v-inicio')) c.insertAdjacentHTML('afterbegin','<section class="view" id="v-inicio"></section>');
+  const st=document.createElement('style'); st.textContent=`
+#v-inicio{--g1:#F7D774;--g2:#E8B931;--g3:#C9971C;--cy:#22D3EE;--vio:#A78BFA;--okc:#34D399;--am:#F5B544;--l:rgba(148,163,184,.14);--i2:#A5B4CF;--mu:#6C7C9C;position:relative;color:#EEF3FB}
+#v-inicio .iw{position:relative;border-radius:26px;padding:4px 0 10px}
+#v-inicio .iw:before{content:"";position:absolute;inset:-28px -36px;z-index:0;pointer-events:none;background:radial-gradient(700px 420px at 80% 0%,rgba(34,211,238,.14),transparent 60%),radial-gradient(800px 480px at 25% -10%,rgba(232,185,49,.12),transparent 60%)}
+#v-inicio .iw>*{position:relative;z-index:1}
+.ih{border-radius:26px;padding:28px 32px;overflow:hidden;position:relative;background:linear-gradient(120deg,#111D3A,#0A1226);border:1px solid rgba(232,185,49,.38);box-shadow:0 30px 80px -34px rgba(0,0,0,.85),inset 0 1px 0 rgba(255,255,255,.06);display:grid;grid-template-columns:1fr auto;gap:26px;align-items:center}
+.ih:after{content:"";position:absolute;right:-140px;top:-170px;width:520px;height:520px;border-radius:50%;background:radial-gradient(circle,rgba(232,185,49,.24),transparent 62%);pointer-events:none}
+.ih .tg{display:inline-flex;gap:8px;font-size:11px;font-weight:800;letter-spacing:.18em;text-transform:uppercase;color:var(--g2);border:1px solid rgba(232,185,49,.45);border-radius:999px;padding:5px 12px;background:rgba(232,185,49,.08)}
+.ih h1{margin:12px 0 6px;font-size:40px;line-height:1.06;font-weight:800;letter-spacing:-.02em;color:#fff}
+.ih h1 em{font-style:normal;background:linear-gradient(90deg,#FFF1B8,#E8B931 45%,#F59E0B);-webkit-background-clip:text;background-clip:text;color:transparent}
+.ih p{margin:0;color:var(--i2);font-size:15px;max-width:720px;line-height:1.55}.ih p b{color:#fff}
+.icta{display:flex;flex-wrap:wrap;gap:10px;margin-top:20px}
+.ib{display:inline-flex;gap:8px;align-items:center;padding:11px 16px;border-radius:14px;font-weight:700;font-size:13.5px;border:1px solid rgba(148,163,184,.25);background:rgba(255,255,255,.04);color:#fff;cursor:pointer;transition:.15s}
+.ib:hover{transform:translateY(-1px);border-color:rgba(232,185,49,.55)}.ib svg{width:16px;height:16px}
+.ib.gd{background:linear-gradient(135deg,var(--g1),var(--g3));color:#1a1405;border-color:var(--g3);box-shadow:0 10px 28px -12px rgba(232,185,49,.75)}
+.iclk{display:flex;gap:24px;align-items:center;position:relative;z-index:2}
+.iclk .t{font-size:58px;font-weight:800;letter-spacing:-.02em;font-variant-numeric:tabular-nums;line-height:1;color:#fff;text-shadow:0 0 30px rgba(34,211,238,.35)}
+.iclk .t small{font-size:22px;color:var(--cy);margin-left:4px}.iclk .d{margin-top:6px;color:var(--i2);font-size:13.5px}
+.iclk .rl{text-align:center;font-size:11px;letter-spacing:.14em;text-transform:uppercase;color:var(--i2);margin-top:4px}
+.ik{display:grid;grid-template-columns:repeat(4,1fr);gap:16px;margin:18px 0}
+.kc{position:relative;border-radius:20px;padding:18px 20px 16px;background:linear-gradient(165deg,#14203E,#0B1328);border:1px solid var(--l);overflow:hidden;cursor:pointer;transition:.15s}
+.kc:hover{transform:translateY(-2px);border-color:color-mix(in srgb,var(--c) 55%,transparent)}
+.kc:before{content:"";position:absolute;left:0;right:0;top:0;height:2px;background:linear-gradient(90deg,transparent,var(--c),transparent)}
+.kc:after{content:"";position:absolute;right:-40px;top:-40px;width:140px;height:140px;border-radius:50%;background:radial-gradient(circle,color-mix(in srgb,var(--c) 28%,transparent),transparent 70%)}
+.kc .l{font-size:11px;font-weight:800;letter-spacing:.14em;text-transform:uppercase;color:var(--i2)}
+.kc .v{font-size:44px;font-weight:800;line-height:1;margin:10px 0 4px;color:#fff;font-variant-numeric:tabular-nums}.kc .v small{font-size:15px;color:var(--c);margin-left:8px;font-weight:700}
+.kc .d{font-size:12.5px;color:var(--i2)}.kc .ar{position:absolute;right:16px;bottom:14px;font-size:12px;font-weight:800;color:var(--c)}
+.ir{display:grid;gap:16px;margin-bottom:16px}
+.icd{border-radius:20px;background:#0D162D;border:1px solid var(--l);padding:18px 20px;min-width:0}
+.icd h3{margin:0 0 14px;font-size:11px;font-weight:800;letter-spacing:.16em;text-transform:uppercase;color:var(--i2);display:flex;justify-content:space-between;align-items:center}
+.icd h3 a{color:var(--g2);letter-spacing:.02em;text-transform:none;font-size:12px;cursor:pointer}
+.itl{position:relative;padding-left:18px}.itl:before{content:"";position:absolute;left:5px;top:6px;bottom:6px;width:2px;background:linear-gradient(var(--g2),rgba(34,211,238,.4),transparent)}
+.iev{position:relative;padding:0 0 13px}.iev:before{content:"";position:absolute;left:-17px;top:5px;width:10px;height:10px;border-radius:50%;background:var(--c);box-shadow:0 0 0 4px #0D162D,0 0 12px var(--c)}
+.iev .h{display:flex;justify-content:space-between;gap:10px;align-items:baseline}.iev b{font-size:13.5px}.iev .dd{font-size:11.5px;font-weight:800;color:var(--c);white-space:nowrap}.iev small{display:block;color:var(--i2);font-size:12.5px;margin-top:3px}
+.ical{display:grid;grid-template-columns:repeat(7,1fr);gap:4px;text-align:center}
+.ical .wd{font-size:10.5px;font-weight:800;letter-spacing:.1em;color:var(--mu);padding-bottom:4px}
+.ical .dy{position:relative;border-radius:10px;padding:7px 0 9px;font-size:13px;font-weight:600;color:#DCE4F2;background:rgba(255,255,255,.02);border:1px solid transparent}
+.ical .dy.fo{opacity:.25}.ical .dy.we{color:var(--mu)}.ical .dy.ob{border-color:rgba(232,185,49,.35);background:rgba(232,185,49,.07);cursor:pointer}
+.ical .dy.ob:after{content:"";position:absolute;left:50%;bottom:3px;width:5px;height:5px;margin-left:-2.5px;border-radius:50%;background:var(--g2);box-shadow:0 0 6px var(--g2)}
+.ical .dy.hj{background:linear-gradient(135deg,var(--g1),var(--g3));color:#1a1405;font-weight:800;box-shadow:0 0 16px rgba(232,185,49,.5)}
+.ical .dy.hj:after{background:#1a1405;box-shadow:none}
+.icdet{margin-top:10px;font-size:12.5px;color:var(--i2);min-height:34px}
+.ibars{display:flex;gap:7px;align-items:flex-end;height:150px;padding-top:8px}
+.ibar{flex:1;position:relative;display:flex;gap:2px;align-items:flex-end;height:100%}
+.ibar i{flex:1;border-radius:6px 6px 2px 2px;background:linear-gradient(180deg,var(--cy),rgba(37,99,235,.35))}.ibar i.p{background:rgba(148,163,184,.22)}.ibar.hl i:not(.p){background:linear-gradient(180deg,var(--g1),rgba(201,151,28,.45));box-shadow:0 0 16px rgba(232,185,49,.4)}
+.ibx{display:flex;gap:7px;margin-top:6px}.ibx span{flex:1;text-align:center;font-size:10.5px;color:var(--mu)}
+.isum{display:flex;justify-content:space-between;margin-top:12px;font-size:12.5px;color:var(--i2)}.isum b{color:#fff;font-size:15px}
+.irc{display:flex;gap:12px;align-items:center;padding:9px 0;border-bottom:1px solid var(--l);cursor:pointer}.irc:last-child{border:0}.irc:hover b{color:var(--g1)}
+.iav{flex:0 0 36px;height:36px;border-radius:11px;display:grid;place-items:center;font-weight:800;font-size:12.5px;color:#081022;background:var(--c)}
+.irc b{font-size:13.5px;display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.irc small{color:var(--i2);font-size:12px}.irc>div{min-width:0}
+.irc .r{margin-left:auto;text-align:right;font-size:12.5px;font-weight:800;color:var(--c);white-space:nowrap}
+.ial{display:flex;gap:12px;align-items:flex-start;padding:11px 12px;border-radius:12px;background:rgba(255,255,255,.02);border:1px solid var(--l);margin-bottom:8px;cursor:pointer}
+.ial i{flex:0 0 8px;height:8px;border-radius:50%;margin-top:6px;background:var(--c);box-shadow:0 0 8px var(--c)}.ial b{font-weight:700;font-size:13.5px}.ial small{display:block;color:var(--i2);font-size:12.5px;margin-top:2px}
+.iemp{color:var(--i2);font-size:13px;padding:8px 0}
+[data-theme=light] #v-inicio .icd,[data-theme=light] #v-inicio .kc{background:#0D162D}`; document.head.appendChild(st); })();
+const _go133=go; go=function(v){ if(v==='painel'&&!S.R) v='inicio'; return _go133.apply(this,[v].concat([].slice.call(arguments,1))); };
+const INI_IC={up:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 19V5M5 12l7-7 7 7"/></svg>'};
+function iniOla(){ const h=new Date().getHours(); return h<6?'Boa noite':h<13?'Bom dia':h<20?'Boa tarde':'Boa noite'; }
+function iniIni(n){ return String(n||'?').replace(/\b(lda|unipessoal|s\.?a\.?|limitada|&)\b/gi,'').trim().split(/\s+/).filter(Boolean).slice(0,2).map(w=>w[0]).join('').toUpperCase()||'?'; }
+async function iniDados(){ const hoje=isoD(new Date()), ano=+hoje.slice(0,4), mesAnt=+hoje.slice(5,7)-1, anoF=mesAnt?ano:ano-1, ate=mesAnt||12, iesEsp=+hoje.slice(5,7)>7?ano-1:ano-2;
+  if(S.cloud.on&&(S.historyDirty||!(S.history||[]).length)){ try{ await cloudLoadHistory(); }catch(e){} }
+  const rows0=await empUniverse(), X=await glIndex(); let A=[]; try{ A=await apList(); }catch(e){}
+  const rows=rows0.filter(o=>!isENI(o.nif)||o.f).map(o=>({...o,info:empInfo(o,X)})).filter(r=>((r.info.f||{}).estado||'ativa')!=='cessada');
+  const fim15=isoD(new Date(Date.now()+15*864e5)), fimMes=isoD(new Date(Date.UTC(ano,+hoje.slice(5,7)+1,0)));
+  const ini1=hoje.slice(0,8)+'01'; const obs=[]; for(const r of rows){ try{ obs.push(...obrigacoes(r,r.info,ini1<hoje?ini1:hoje,fimMes>fim15?fimMes:fim15)); }catch(e){} }
+  const grp={}; for(const o of obs){ const k=o.d+'|'+o.t; (grp[k]=grp[k]||{d:o.d,t:o.t,det:o.det,n:0,emp:[]}); grp[k].n++; grp[k].emp.push(o.nome); }
+  const G=Object.values(grp).sort((a,b)=>a.d.localeCompare(b.d)||b.n-a.n); const prox=G.filter(g=>g.d>=hoje&&g.d<=fim15);
+  const comFat=rows.filter(r=>r.info.fat), faltaFat=comFat.filter(r=>!fatMeses(r.nif,anoF)[ate]);
+  const metas=Object.values(X); const ult={}; for(const m of metas){ if(!ult[m.nif]||String(m.ano)>String(ult[m.nif].ano)) ult[m.nif]=m; }
+  const rn=Object.values(ult).filter(m=>m.rn!=null); const nRev=rn.reduce((a,m)=>a+(+m.rn||0),0), eRev=rn.filter(m=>+m.rn>0).length;
+  const comCtb=rows.filter(r=>ult[r.nif]); const velho=comCtb.filter(r=>{ const c=ult[r.nif].carregadoEm; return c&&(Date.now()-Date.parse(c))>60*864e5; });
+  const semConc=rows.filter(r=>!(r.info.f&&r.info.f.concelho)); const semIes=comCtb.filter(r=>!r.info.ies||+r.info.ies.ano<iesEsp);
+  let ok=0,tot=0; for(const r of rows){ const f=r.info.f||{}; tot++; if(f.concelho) ok++; if(ult[r.nif]){ tot++; if(!velho.includes(r)) ok++; tot++; if(!semIes.includes(r)) ok++; } if(r.info.fat){ tot++; if(fatMeses(r.nif,anoF)[ate]) ok++; } }
+  const saude=tot?Math.round(ok/tot*100):0;
+  const vm=y=>{ const out=Array(12).fill(0); for(const h of S.history||[]){ const ym=monthOf(h); if(!ym||+ym.slice(0,4)!==y) continue; out[+ym.slice(5,7)-1]+=+h.vendas||0; } return out; };
+  const fatA=vm(anoF), fatP=vm(anoF-1);
+  const rec=[]; for(const m of A) rec.push({k:'ap',w:m.guardadoEm||'',n:m.empresa,s:`Demonstrações & IRC · até ${dtPT(m.data)}`,r:m.imposto!=null?`IRC ${eur(m.imposto)}`:'',id:m.id,c:'#E8B931'});
+  for(const m of metas) rec.push({k:'gl',w:m.carregadoEm||'',n:m.empresa,s:`SAF-T de contabilidade ${m.ano}`,r:m.rn?`${n0(m.rn)} a rever`:(m.maxP?`até ${GL_MES[m.maxP-1].toLowerCase()}`:''),nif:m.nif,ano:m.ano,c:'#A78BFA'});
+  for(const h of S.history||[]) rec.push({k:'ft',w:h.atualizadoEm||h.guardadoEm||'',n:h.empresa,s:`SAF-T de faturação · ${monthOf(h)?ymLabel(monthOf(h)):dtPT(h.start)+' a '+dtPT(h.end)}`,r:h.score!=null?`${h.score}/100`:'',c:'#34D399'});
+  rec.sort((a,b)=>String(b.w).localeCompare(String(a.w)));
+  return {hoje,ano,anoF,ate,rows,comFat,faltaFat,prox,G,nRev,eRev,rnN:rn.length,comCtb,velho,semConc,semIes,saude,fatA,fatP,rec:rec.slice(0,6),nAn:A.length,nGl:metas.length}; }
+RENDER.inicio=async function(){ const el=$('#v-inicio'); if(!el) return; if(!el.innerHTML) el.innerHTML=`<div class="card"><div class="empty">${ico('dash')} A preparar o seu gabinete…</div></div>`;
+  let D; try{ D=await iniDados(); }catch(e){ console.error(e); el.innerHTML=`<div class="card empty">${ico('alert')} Não foi possível preparar o Início: ${esc(e.message)}</div>`; return; }
+  const nome=String(S.oper||CFG.responsavel||'').trim().split(/\s+/)[0]||''; const W=new Date();
+  const mesNome=MESES_L[W.getMonth()]; const ymM=W.getFullYear()+'-'+String(W.getMonth()+1).padStart(2,'0');
+  // calendário
+  const first=new Date(W.getFullYear(),W.getMonth(),1), off=(first.getDay()+6)%7, nd=new Date(W.getFullYear(),W.getMonth()+1,0).getDate(); const obD={}; for(const g of D.G) if(g.d.slice(0,7)===ymM) (obD[g.d]=obD[g.d]||[]).push(g);
+  let cal=['S','T','Q','Q','S','S','D'].map(x=>`<div class="wd">${x}</div>`).join(''); for(let i=0;i<off;i++) cal+='<div class="dy fo"></div>';
+  for(let d=1;d<=nd;d++){ const iso=ymM+'-'+String(d).padStart(2,'0'); const wd=(off+d-1)%7; const o=obD[iso]; cal+=`<div class="dy${wd>4?' we':''}${o?' ob':''}${iso===D.hoje?' hj':''}" ${o?`data-icd="${iso}"`:''} title="${o?esc(o.map(g=>g.t+' ('+g.n+')').join(' · ')):''}">${d}</div>`; }
+  const mxF=Math.max(1,...D.fatA,...D.fatP); const mAte=D.anoF===D.ano?W.getMonth():12; const totA=D.fatA[D.ate-1], totP=D.fatP[D.ate-1]; const vv=totP>0?(totA/totP-1):null;
+  const prox=D.prox.slice(0,5); const nOb=D.prox.reduce((a,g)=>a+g.n,0); const p1=prox[0];
+  const al=[]; if(D.velho.length) al.push(['#F5B544',`${D.velho.length} empresa(s) com o SAF-T de contabilidade carregado há mais de 60 dias`,'As análises dessas empresas podem estar desatualizadas.','contabilidade']);
+  if(D.semConc.length) al.push(['#E8B931',`${D.semConc.length} ficha(s) sem concelho`,'A derrama não é preenchida pela tabela da AT.','empresas']);
+  if(D.semIes.length) al.push(['#A78BFA',`${D.semIes.length} empresa(s) sem a IES mais recente na ficha`,'Carregue a IES para o histórico, o comparativo e os pagamentos por conta.','empresas']);
+  if(typeof DERRAMA_TAB!=='undefined'&&!DERRAMA_TAB[String(D.ano)]) al.push(['#22D3EE',`Taxas de derrama de ${D.ano} ainda não publicadas`,`Em uso as do último ofício-circulado da AT (${Object.keys(DERRAMA_TAB).sort().pop()}).`,'']);
+  if(D.faltaFat.length) al.push(['#F472B6',`${D.faltaFat.length} empresa(s) sem a faturação de ${MESES_L[D.ate-1].toLowerCase()}`,D.faltaFat.slice(0,5).map(r=>r.nome||r.nif).join(', ')+(D.faltaFat.length>5?'…':''),'gabinete']);
+  el.innerHTML=`<div class="iw">
+   <div class="ih"><div><span class="tg">✦ AuditNux · ${esc(CFG.gabinete||'Centro de Auditoria')}</span>
+     <h1>${iniOla()}${nome?', '+esc(nome):''}.<br><em>A sua carteira está ${D.saude}% em dia.</em></h1>
+     <p><b>${n0(D.rows.length)}</b> empresas acompanhadas, <b>${n0(D.nGl)}</b> SAF-T de contabilidade e <b>${n0((S.history||[]).length)}</b> de faturação no programa, <b>${n0(D.nAn)}</b> análises guardadas. ${nOb?`Nos próximos 15 dias há <b>${n0(nOb)}</b> obrigações a cumprir`:'Sem obrigações nos próximos 15 dias'}${D.nRev?` e <b>${n0(D.nRev)}</b> lançamentos que merecem o seu olhar`:''}.</p>
+     <div class="icta"><span class="ib gd" data-ig="impfat">${INI_IC.up} Importar faturação</span><span class="ib gd" data-ig="impctb">${INI_IC.up} Importar contabilidade</span><span class="ib" data-ig="apuramento">▤ Demonstrações &amp; IRC</span><span class="ib" data-ig="plurianual">▲ Análise plurianual</span><span class="ib" data-ig="pedir">✓ Pedir ao cliente</span></div></div>
+    <div class="iclk"><div><div class="t" id="iniT">--:--</div><div class="d" id="iniD"></div></div>
+     <div><svg width="138" height="138" viewBox="0 0 150 150"><defs><linearGradient id="iniGg" x1="0" x2="1"><stop offset="0" stop-color="#FFF1B8"/><stop offset=".5" stop-color="#E8B931"/><stop offset="1" stop-color="#F59E0B"/></linearGradient></defs>
+      <circle cx="75" cy="75" r="60" fill="none" stroke="rgba(148,163,184,.15)" stroke-width="12"/><circle cx="75" cy="75" r="60" fill="none" stroke="url(#iniGg)" stroke-width="12" stroke-linecap="round" stroke-dasharray="${(377*D.saude/100).toFixed(1)} 377" transform="rotate(-90 75 75)" style="filter:drop-shadow(0 0 10px rgba(232,185,49,.55))"/>
+      <text x="75" y="82" text-anchor="middle" font-size="32" font-weight="800" fill="#fff" font-family="Inter,Segoe UI,sans-serif">${D.saude}%</text><text x="75" y="100" text-anchor="middle" font-size="10" fill="#A5B4CF" font-family="Inter,Segoe UI,sans-serif">em dia</text></svg><div class="rl">Saúde da carteira</div></div></div></div>
+   <div class="ik">
+    <div class="kc" style="--c:#22D3EE" data-ig="empresas"><div class="l">Empresas ativas</div><div class="v">${n0(D.rows.length)}<small>${n0(D.comCtb.length)} c/ contabilidade</small></div><div class="d">${n0(D.comFat.length)} com faturação no programa</div><span class="ar">Empresas →</span></div>
+    <div class="kc" style="--c:#F5B544" data-ig="gabinete"><div class="l">Faturação em falta</div><div class="v">${n0(D.faltaFat.length)}<small>de ${n0(D.comFat.length)}</small></div><div class="d">sem o SAF-T de ${MESES_L[D.ate-1].toLowerCase()}</div><span class="ar">Ver quais →</span></div>
+    <div class="kc" style="--c:#E8B931" data-ig="gabinete"><div class="l">Obrigações · 15 dias</div><div class="v">${n0(nOb)}<small>${p1?esc(dtPT(p1.d).slice(0,5)):''}</small></div><div class="d">${p1?esc(p1.t):'nada a registar'}</div><span class="ar">Calendário →</span></div>
+    <div class="kc" style="--c:#A78BFA" data-ig="contabilidade"><div class="l">Lançamentos a rever</div><div class="v">${D.rnN?n0(D.nRev):'—'}<small>${D.rnN?n0(D.eRev)+' empresa(s)':''}</small></div><div class="d">${D.rnN?'no último SAF-T de contabilidade de cada empresa':'aparece ao carregar o SAF-T de contabilidade'}</div><span class="ar">Rever →</span></div></div>
+   <div class="ir" style="grid-template-columns:1.25fr 1fr 1.05fr">
+    <div class="icd"><h3>A seguir <a data-ig="gabinete">Calendário completo →</a></h3>${prox.length?`<div class="itl">${prox.map((g,i)=>{ const dd=Math.round((Date.parse(g.d)-Date.parse(D.hoje))/864e5); const c=dd<=1?'#E8B931':dd<=7?'#22D3EE':'#34D399'; return `<div class="iev" style="--c:${c}"><div class="h"><b>${esc(g.t)}</b><span class="dd">${dd===0?'HOJE':dd===1?'AMANHÃ':esc(dtPT(g.d).slice(0,5))}</span></div><small>${n0(g.n)} empresa(s) · ${esc(g.det||'')}</small></div>`; }).join('')}</div>`:`<div class="iemp">Sem obrigações nos próximos 15 dias. Indique o regime de IVA e o pessoal nas fichas para o calendário ficar completo.</div>`}</div>
+    <div class="icd"><h3>${esc(mesNome)} ${W.getFullYear()} <a data-ig="gabinete">Equipa →</a></h3><div class="ical">${cal}</div><div class="icdet" id="iniCd">${obD[D.hoje]?'<b>Hoje:</b> '+esc(obD[D.hoje].map(g=>g.t+' ('+g.n+')').join(' · ')):'Os dias assinalados a dourado têm obrigações — passe ou clique para ver.'}</div></div>
+    <div class="icd"><h3>Trabalho recente <a data-ig="historico">Todas →</a></h3>${D.rec.length?D.rec.map((x,i)=>`<div class="irc" data-irc="${i}"><div class="iav" style="--c:${x.c}">${esc(iniIni(x.n))}</div><div><b>${esc(x.n||'—')}</b><small>${esc(x.s)}${x.w?' · '+esc(dtPT(String(x.w).slice(0,10))):''}</small></div><div class="r" style="--c:${x.c}">${esc(x.r||'')}</div></div>`).join(''):'<div class="iemp">Ainda sem trabalho guardado.</div>'}</div></div>
+   <div class="ir" style="grid-template-columns:1.25fr 1fr">
+    <div class="icd"><h3>Faturação da carteira · ${D.anoF} <a data-ig="evolucao">Evolução →</a></h3>
+     <div class="ibars">${D.fatA.map((v,i)=>`<div class="ibar${i===D.ate-1?' hl':''}" title="${MESES_L[i]}: ${eur(v)}${D.fatP[i]?' · '+(D.anoF-1)+': '+eur(D.fatP[i]):''}"><i class="p" style="height:${Math.max(1,D.fatP[i]/mxF*100)}%"></i><i style="height:${Math.max(i<mAte?2:0,v/mxF*100)}%"></i></div>`).join('')}</div>
+     <div class="ibx">${MESES_L.map(m=>`<span>${m[0]}</span>`).join('')}</div>
+     <div class="isum"><span>${MESES_L[D.ate-1]} ${D.anoF}<br><b>${eur(totA)}</b></span><span style="text-align:center">Ano até ${MESES_L[D.ate-1].toLowerCase()}<br><b>${eur(D.fatA.slice(0,D.ate).reduce((a,b)=>a+b,0))}</b></span><span style="text-align:right">vs. ${MESES_L[D.ate-1].toLowerCase()} ${D.anoF-1}<br><b style="color:${vv==null?'#fff':vv>=0?'#34D399':'#F5B544'}">${vv==null?'—':(vv>=0?'+':'')+(vv*100).toFixed(1).replace('.',',')+'%'}</b></span></div>
+     <div class="hint" style="margin-top:6px;color:#6C7C9C">Soma das vendas dos SAF-T de faturação mensais de todas as empresas · cinzento: ${D.anoF-1}</div></div>
+    <div class="icd"><h3>Alertas da carteira</h3>${al.length?al.map((a,i)=>`<div class="ial" style="--c:${a[0]}" data-ial="${i}"><i></i><div><b>${esc(a[1])}</b><small>${esc(a[2])}</small></div></div>`).join(''):`<div class="iemp">${ico('check')} Tudo em dia na carteira.</div>`}</div></div>
+  </div>`;
+  $$('[data-ig]',el).forEach(b=>b.onclick=()=>{ const v=b.dataset.ig; if(v==='pedir'){ go('contabilidade'); setTimeout(()=>{ const x=$('#glPed'); if(x) x.click(); },1200); } else go(v); });
+  $$('[data-irc]',el).forEach(b=>b.onclick=()=>{ const x=D.rec[+b.dataset.irc]; if(x.k==='ap') apOpen(x.id); else if(x.k==='gl'){ S.glU.nif=x.nif; S.glU.ano=String(x.ano); S.glU.to=0; go('contabilidade'); } else go('historico'); });
+  $$('[data-ial]',el).forEach(b=>b.onclick=()=>{ const v=al[+b.dataset.ial][3]; if(v) go(v); });
+  $$('[data-icd]',el).forEach(b=>{ const f=()=>{ const o=obD[b.dataset.icd]; $('#iniCd',el).innerHTML=`<b>${esc(dtPT(b.dataset.icd))}:</b> `+esc(o.map(g=>g.t+' ('+g.n+')').join(' · ')); }; b.onmouseenter=f; b.onclick=f; });
+  const tick=()=>{ const t=$('#iniT'), d=$('#iniD'); if(!t){ clearInterval(S.iniClk); S.iniClk=null; return; } const n=new Date(); t.innerHTML=`${String(n.getHours()).padStart(2,'0')}:${String(n.getMinutes()).padStart(2,'0')}<small>${String(n.getSeconds()).padStart(2,'0')}</small>`; const ds=n.toLocaleDateString('pt-PT',{weekday:'long',day:'numeric',month:'long',year:'numeric'}); d.textContent=ds.charAt(0).toUpperCase()+ds.slice(1); };
+  const cx=$('#ctx'); if(cx&&!S.R) cx.style.display='none';
+  if(S.iniClk) clearInterval(S.iniClk); tick(); S.iniClk=setInterval(()=>{ if(S.view!=='inicio'){ clearInterval(S.iniClk); S.iniClk=null; return; } tick(); },1000); };
 </script>
 </body>
 </html>
