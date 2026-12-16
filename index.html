@@ -766,7 +766,7 @@ const FIREBASE_CONFIG = {
   messagingSenderId: "11672772536",
   appId: "1:11672772536:web:a31cbf0dc84dc75cfe794d"
 };
-const APP_VERSION='1.29.0';
+const APP_VERSION='1.32.0';
 /* Conta do gabinete (administradora da plataforma). Tem de ser igual ao email nas regras do Firestore. */
 const ADMIN_EMAIL = 'dafilgest.sistemas@gmail.com';
 const PRESET_ADMIN = { gabinete:'Dafilgest — Gabinete de Contabilidade, Unipessoal, Lda.', responsavel:'Rui Gonçalves', titulo:'Contabilista Certificado — Inscrito na OCC 46003', operadores:['Rui','Beatriz','Filipa'] };
@@ -3001,7 +3001,7 @@ RENDER.contabilidade=async function(){ const el=$('#v-contabilidade'); const U=S
   $('#glPdf').onclick=()=>glPdf(Y,Yp);
   $('#glDel').onclick=async()=>{ if(!confirm(`Apagar a contabilidade de ${Y.empresa} — exercício ${Y.ano}?\n\nApaga o resumo guardado (saldos por conta e por mês e a auditoria). O ficheiro SAF-T original não é afetado e pode voltar a carregá-lo quando quiser.`)) return; await glDelete(Y.id); U.ano=''; toast(ico('trash')+' Exercício apagado','ok'); re(); };
   const body=$('#glBody'); const ctx={Y,Yp,U,full,B:glBal(Y,U.from,U.to,U.enc)};
-  (({resumo:glTabResumo,balancete:glTabBal,razao:glTabRazao,terceiros:glTabTerc,antig:glTabAntig,fluxos:glTabFluxos,iva:glTabIva,cruz:glTabCruz,auditoria:glTabAud,risco:glTabRisco})[U.tab]||glTabResumo)(body,ctx); };
+  (({resumo:glTabResumo,balancete:glTabBal,razao:glTabRazao,terceiros:glTabTerc,antig:glTabAntig,fluxos:glTabFluxos,iva:glTabIva,cruz:glTabCruz,auditoria:glTabAud,risco:glTabRisco,lanc:glTabLanc,anom:glTabAnom})[U.tab]||glTabResumo)(body,ctx); };
 
 function glPrevB(ctx){ const {Yp,U}=ctx; return Yp? glBal(Yp,U.from,U.to,U.enc) : null; }
 function glMonthly(Y,from,to){ const per=[]; for(let p=from;p<=to;p++) per.push({p,v:0,r:0,g:0}); const idx=p=>p-from;
@@ -3502,7 +3502,7 @@ const apDataPT=iso=>{ if(!iso) return '—'; const [y,m,d]=iso.split('-'); retur
 function apNew(){ return {v:1,ferramenta:'motor-apuramento',empresa:'',nif:'',data:new Date().toISOString().slice(0,10),ano:String(new Date().getFullYear()),src:null,accounts:[],
   comp:{fonte:'',modo:'mesmoperiodo',accounts2:[],resumo2:null,label:''},
   existencias:{aIniciais:0,aCompras:0,aFinais:0,bIniciais:0,bFinais:0,amort:0},
-  parametros:{isPME:true,taxaGeral:0.19,taxaPME:0.15,limiarPME:50000,derramaMun:0,derramaBase:'materiaColetavel',limitPrej:0.65,majoracao:'0',agravamento:false},
+  parametros:{isPME:true,taxaGeral:0.19,taxaPME:0.15,limiarPME:50000,derramaMun:0,derramaBase:'lucroTributavel',limitPrej:0.65,majoracao:'0',agravamento:false},
   autonomas:[{desc:'',base:0,taxa:0.10}],correcoes:[{tipo:'acrescimo',desc:'',valor:0}],prejuizos:[{ano:'',valor:0}],mapa:null}; }
 S.ap=apNew(); S.apTab='bal'; S.apRaw=null;
 
@@ -3762,7 +3762,7 @@ function apBind(el,after){ $$('[data-ap]',el).forEach(i=>{ const ev=i.type==='ch
 RENDER.apuramento=async function(){ const el=$('#v-apuramento');
   // sem balancete: abre sozinho o SAF-T de contabilidade mais recente (o que está aberto, ou o último carregado)
   if(!S.ap.accounts.length&&!S.apAuto){ S.apAuto=true; try{ const X=await glIndex(); const ms=Object.values(X); if(ms.length){ const m=S.GL?S.GL.Y:ms.sort((a,b)=>(b.carregadoEm||'').localeCompare(a.carregadoEm||''))[0];
-      await apFromSaft(m.nif,m.ano,m.maxP||12,1); S.apSel={nif:m.nif,ano:m.ano,to:m.maxP||12,enc:1}; toast(`${ico('check')} Balancete de ${esc(m.empresa)} (${m.ano}, até ${GL_MES[(m.maxP||12)-1].toLowerCase()}) carregado do SAF-T — pode escolher outra empresa ou período no passo 1`,'ok'); } }catch(e){ console.error(e); } }
+      await apFromSaft(m.nif,m.ano,m.maxP||12,1); const _to=(S.ap.src&&+S.ap.src.to)||m.maxP||12; S.apSel={nif:m.nif,ano:m.ano,to:_to,enc:1}; toast(`${ico('check')} Balancete de ${esc(m.empresa)} (${m.ano}, até ${GL_MES[_to-1].toLowerCase()}) carregado do SAF-T — pode escolher outra empresa ou período na barra de cima`,'ok'); } }catch(e){ console.error(e); } }
   const ap=S.ap, t=S.apTab;
   const has=ap.accounts.length>0;
   el.innerHTML=`<div class="card pbar"><div class="toolbar" style="margin:0">
@@ -3903,7 +3903,7 @@ function apTabIrc(el){ const {ap,r}=apAll(); const P=r.paramsIRC;
   el.innerHTML=apWarnHtml(apWarnings(ap,r))+apKpis(r)+`<div class="grid g2" style="margin-top:16px;align-items:start"><div class="card"><h3>${ico('percent')} Apuramento do imposto <span class="r"><span class="badge b-info">CIRC</span></span></h3><div class="tbl-wrap"><table class="t"><tbody>
      ${ln('Resultado contabilístico',r.resultadoContabilistico)}${r.correcoes.map(c=>`<tr><td style="padding-left:18px">${c.tipo==='acrescimo'?'+ ':'− '}${esc(c.desc||'(sem descrição)')}</td><td class="num">${eur(c.valor)}</td></tr>`).join('')}
      ${ln('Lucro tributável / Prejuízo fiscal',r.lucroTributavel,'glagg')}<tr><td style="padding-left:18px">− Dedução de prejuízos fiscais (FIFO)</td><td class="num">${eur(r.dedPrej.deduzido)}</td></tr>${ln('Matéria coletável',r.materiaColetavel,'glagg')}
-     ${ln(`IRC ${P.isPME?`(taxa reduzida ${apPct(P.taxaPME)} até ${n0(P.limiarPME)} € + ${apPct(P.taxaGeral)} restante)`:`(taxa ${apPct(P.taxaGeral)})`}`,r.irc)}${ln('Derrama municipal',r.derramaMunicipal)}${ln('Derrama estadual',r.derramaEstadual)}${ln('Tributações autónomas'+(r.agravamento?' <span class="badge b-warn">agravado +10 p.p.</span>':''),r.totalAutonomas)}
+     ${ln(`IRC ${P.isPME?`(taxa reduzida ${apPct(P.taxaPME)} até ${n0(P.limiarPME)} € + ${apPct(P.taxaGeral)} restante)`:`(taxa ${apPct(P.taxaGeral)})`}`,r.irc)}${r.dedColeta?ln('− Benefícios fiscais à coleta',-r.dedColeta):''}${ln('Derrama municipal',r.derramaMunicipal)}${ln('Derrama estadual',r.derramaEstadual)}${ln('Tributações autónomas'+(r.agravamento?' <span class="badge b-warn">agravado +10 p.p.</span>':''),r.totalAutonomas)}
      ${ln('Total estimado de imposto',r.totalImposto,'glagg')}${ln('<b>Resultado líquido estimado (após imposto)</b>',r.resultadoLiquidoFinal,'glagg')}</tbody></table></div></div>
    <div class="card"><h3>${ico('undo')} Prejuízos fiscais — utilização <span class="r"><span class="badge b-info">art.º 52.º CIRC</span></span></h3><div class="tbl-wrap"><table class="t"><tbody>${prej}</tbody></table></div>
      ${r.autonomas.length?`<h3 style="margin-top:16px">Tributações autónomas</h3><div class="tbl-wrap"><table class="t"><thead><tr><th>Categoria</th><th class="num">Base</th><th class="num">Taxa</th><th class="num">Imposto</th></tr></thead><tbody>${r.autonomas.map(a=>`<tr><td>${esc(a.desc||'—')}</td><td class="num">${n2(a.base)}</td><td class="num">${apPct(a.taxa+r.agravamento)}</td><td class="num">${n2(a.base*(a.taxa+r.agravamento))}</td></tr>`).join('')}</tbody></table></div>`:''}</div></div>${apNext('rac','Ver rácios')}`; }
@@ -3945,7 +3945,7 @@ function apPdf(){ const {ap,r,D,Bl,R,D2,B2,dc}=apAll(); if(!ap.accounts.length) 
   y=pdfP(doc,y,`Verificação: Total do ativo ${n2(Bl.v['=at'])} = Total do capital próprio e do passivo ${n2(Bl.v['=cpp'])}.`+(Bl.notas.length?' Notas: '+Bl.notas.join(' '):'')+(Math.abs(Bl.v.ajp)>=0.005?` Ajustamentos de encerramento pendentes de ${n2(Bl.v.ajp)} €: diferença entre os valores indicados manualmente e os saldos do balancete, a regularizar no encerramento.`:'')+' Financiamentos obtidos apresentados no passivo não corrente.',7.5,PC.mut);
   y=pdfH(doc,y,'Apuramento do imposto (estimativa)'); const P=r.paramsIRC;
   y=pdfTable(doc,y,['Rubrica','Valor'],[['Resultado contabilístico',n2(r.resultadoContabilistico)],...r.correcoes.map(c=>[(c.tipo==='acrescimo'?'+ ':'- ')+(c.desc||'(sem descrição)'),n2(c.valor)]),[{content:'Lucro tributável / Prejuízo fiscal',styles:{fontStyle:'bold'}},{content:n2(r.lucroTributavel),styles:{fontStyle:'bold'}}],['- Dedução de prejuízos fiscais (FIFO)',n2(r.dedPrej.deduzido)],[{content:'Matéria coletável',styles:{fontStyle:'bold'}},{content:n2(r.materiaColetavel),styles:{fontStyle:'bold'}}],
-    [`IRC ${P.isPME?`(${apPct(P.taxaPME)} até ${n0(P.limiarPME)} EUR + ${apPct(P.taxaGeral)})`:`(${apPct(P.taxaGeral)})`}`,n2(r.irc)],['Derrama municipal',n2(r.derramaMunicipal)],['Derrama estadual',n2(r.derramaEstadual)],['Tributações autónomas'+(r.agravamento?' (agravadas +10 p.p.)':''),n2(r.totalAutonomas)],
+    [`IRC ${P.isPME?`(${apPct(P.taxaPME)} até ${n0(P.limiarPME)} EUR + ${apPct(P.taxaGeral)})`:`(${apPct(P.taxaGeral)})`}`,n2(r.irc)],...(r.dedColeta?[['- Benefícios fiscais à coleta',n2(-r.dedColeta)]]:[]),['Derrama municipal',n2(r.derramaMunicipal)],['Derrama estadual',n2(r.derramaEstadual)],['Tributações autónomas'+(r.agravamento?' (agravadas +10 p.p.)':''),n2(r.totalAutonomas)],
     [{content:'Total estimado de imposto',styles:{fontStyle:'bold'}},{content:n2(r.totalImposto),styles:{fontStyle:'bold'}}],[{content:'Resultado líquido estimado',styles:{fontStyle:'bold'}},{content:n2(r.resultadoLiquidoFinal),styles:{fontStyle:'bold'}}],...ppcLinhasPdf(ap,r)],{columnStyles:{1:{halign:'right',cellWidth:34}}});
   if(r.prejuizos.length){ y=pdfH(doc,y,'Prejuízos fiscais — utilização (art.º 52.º CIRC)'); y=pdfTable(doc,y,['Ano','Disponível','Utilizado','Por reportar'],r.prejuizos.slice().sort((a,b)=>a.ano-b.ano).map(p=>{ const d=r.dedPrej.detalhe.find(x=>x.ano===p.ano); return [String(p.ano),n2(p.valor),n2(d?d.usado:0),n2(p.valor-(d?d.usado:0))]; }),{columnStyles:{1:{halign:'right'},2:{halign:'right'},3:{halign:'right'}}}); }
   if(ap.comp.resumo2){ const c=ap.comp, R2=c.resumo2, mes=+String(ap.data).slice(5,7)||12, fa=c.modo==='duodecimos'?mes/12:1, v=Bl.v; y=pdfH(doc,y,'Comparativo com o ano anterior');
@@ -5407,7 +5407,7 @@ document.addEventListener('DOMContentLoaded',()=>{
    #vGrp{display:inline-block;vertical-align:middle;margin-right:10px;font-size:10.5px;font-weight:800;letter-spacing:.14em;text-transform:uppercase;color:var(--gc);border:1px solid color-mix(in srgb,var(--gc) 50%,transparent);background:color-mix(in srgb,var(--gc) 12%,transparent);padding:3px 8px;border-radius:999px}
    @media (max-height:860px){.ngh{padding:7px 8px 4px}}</style>`);
   menuMontar(); const vt=$('#vTitle'); if(vt&&!$('#vGrp')) vt.insertAdjacentHTML('beforebegin','<span id="vGrp" style="display:none"></span>');
-  if(typeof GUIA!=='undefined'){ const c=GUIA.find(x=>x.id==='inicio'); const t=c&&c.tp.find(x=>/organizado o menu/.test(x.t)); if(t) t.p=['O menu está dividido em cinco áreas, cada uma com a sua cor; o nome da área aparece também ao lado do título de cada ecrã.','<b>Gabinete</b> — Painel do ficheiro, Painel do gabinete (todas as empresas e o calendário) e Importar SAF-T.','<b>Empresas</b> — fichas de cada empresa (CAE, IES, derrama) e Multi-empresa (a carteira).','<b>Faturação</b> — tudo o que vem do SAF-T de faturação: Validação, Mapa IVA & DP, Correções, Documentos, Artigos, Clientes, Análises de gestão, Evolução e Financeiro.','<b>Contabilidade</b> — tudo o que vem do SAF-T de contabilidade: Contabilidade (balancete, razão, antiguidade, fluxos de caixa, risco fiscal) e Demonstrações & IRC.','<b>Saídas e sistema</b> — Relatórios & Exportações, Definições e este Guia.','Clique no nome de uma área para a fechar ou abrir. Todos os menus estão ativos: se ainda não houver dados, o ecrã explica o que faz e o que é preciso carregar.']; }
+  if(typeof GUIA!=='undefined'){ const c=GUIA.find(x=>x.id==='inicio'); const t=c&&c.tp.find(x=>/organizado o menu/.test(x.t)); if(t) t.p=['O menu está dividido em cinco áreas, cada uma com a sua cor; o nome da área aparece também ao lado do título de cada ecrã.','<b>Gabinete</b> — Painel do ficheiro e Painel do gabinete (todas as empresas e o calendário). Os SAF-T importam-se em dois sítios: <b>Importar SAF-T de faturação</b> (no topo de Faturação) e <b>Importar SAF-T de contabilidade</b> (no topo de Contabilidade).','<b>Empresas</b> — fichas de cada empresa (CAE, IES, derrama) e Multi-empresa (a carteira).','<b>Faturação</b> — tudo o que vem do SAF-T de faturação: Validação, Mapa IVA & DP, Correções, Documentos, Artigos, Clientes, Análises de gestão, Evolução e Financeiro.','<b>Contabilidade</b> — tudo o que vem do SAF-T de contabilidade: Contabilidade (balancete, razão, antiguidade, fluxos de caixa, risco fiscal) e Demonstrações & IRC.','<b>Saídas e sistema</b> — Relatórios & Exportações, Definições e este Guia.','Clique no nome de uma área para a fechar ou abrir. Todos os menus estão ativos: se ainda não houver dados, o ecrã explica o que faz e o que é preciso carregar.']; }
 });
 
 /* =========================================================================
@@ -5441,7 +5441,7 @@ function glSemDados(el,nif,metas){ const com=new Set(metas.map(m=>m.nif)); const
 async function apTrocaEmpresa(nif){ if(!nif) return; const ap=S.ap; const nome=empNomeDe(nif);
   if(ap&&ap.accounts.length&&ap.nif!==nif&&!confirm(`Passar para ${nome}?\n\nA análise que está aberta (${ap.empresa||ap.nif}) perde as alterações que não tenham sido guardadas.`)){ RENDER.apuramento(); return; }
   S.apAuto=true; const ms=Object.values(await glIndex()).filter(m=>m.nif===nif).sort((a,b)=>a.ano.localeCompare(b.ano));
-  if(ms.length){ const m=ms[ms.length-1]; const to=m.maxP||12; await apFromSaft(nif,m.ano,to,to===12?1:0); S.apSel={nif,ano:m.ano,to,enc:1}; toast(`${ico('check')} ${esc(nome)}: balancete de ${m.ano} até ${GL_MES[to-1].toLowerCase()} carregado.`,'ok'); }
+  if(ms.length){ const m=ms[ms.length-1]; const to=m.maxP||12; await apFromSaft(nif,m.ano,to,to===12?1:0); const _to=(S.ap.src&&+S.ap.src.to)||to; S.apSel={nif,ano:m.ano,to:_to,enc:1}; toast(`${ico('check')} ${esc(nome)}: balancete de ${m.ano} até ${GL_MES[_to-1].toLowerCase()} carregado.`,'ok'); }
   else { S.ap=apNew(); S.ap.nif=nif; S.ap.empresa=nome; S.ap.ano=String(new Date().getFullYear()-1); S.ap.fixo=1; S.apSel={nif,ano:'',to:0,enc:1}; toast(`${esc(nome)}: sem SAF-T de contabilidade — carregue-o ou use o balancete em Excel.`,'ok'); }
   S.apTab='bal'; RENDER.apuramento(); }
 async function apParaEmpresa(nif){ S.apAuto=true; closeModal&&closeModal(); go('apuramento'); await apTrocaEmpresa(nif); }
@@ -5968,7 +5968,7 @@ function plTend(def,a,b){ if(a==null||b==null||!isFinite(a)||!isFinite(b)) retur
 async function plCalc(){ const U=S.pl; const X=await plIdx(); const anosDisp=Object.values(X).filter(m=>m.nif===U.nif).map(m=>String(m.ano)).sort();
   if(!anosDisp.length) return null; let anos=U.anos.filter(a=>anosDisp.includes(a)); if(!anos.length) anos=anosDisp.slice(-3); anos=anos.sort().slice(-5); U.anos=anos;
   const metas=anos.map(a=>X[U.nif+'_'+a]); const ult=metas[metas.length-1];
-  if(!U.mes||U.mes>12) U.mes=ult.maxP||12;
+  if(!U.mes||U.mes>12){ U.mes=ult.maxP||12; try{ const c=await glMesInfo(U.nif,ult.ano); if(c&&c.ult) U.mes=c.ult; }catch(e){} }
   const par=await plParLer(U.nif); try{ await empLoad(); }catch(e){} let apIdx=[]; try{ apIdx=await apList(); }catch(e){}
   const key=[U.nif,anos.join(','),U.modo,U.mes,JSON.stringify(par),apIdx.length,metas.map(m=>m.carregadoEm).join(',')].join('|');
   if(S.plC&&S.plC.key===key) return S.plC;
@@ -7052,6 +7052,373 @@ const _apTabFisc129=apTabFisc; apTabFisc=function(el){ _apTabFisc129.apply(this,
       if(c){ if(c[3]!=null) a.taxa=c[3]; if(!a.desc||TA_CAT.some(t=>t[1]===a.desc)) a.desc=c[0]==='out'?'':c[1]; } apTabFisc(el); });
     const add=$('[data-add="autonomas"]',el); if(add&&!$('#taNota',el)) add.insertAdjacentHTML('afterend',`<p id="taNota" class="hint" style="margin-top:8px">Taxas de 2026 (art. 88.º do CIRC, com a Lei n.º 73-A/2025). Escolha a categoria e a taxa é preenchida; se a lei mudar, escreva a taxa certa à frente — a sua taxa prevalece. Nas viaturas, os encargos incluem depreciações, rendas, seguros, manutenção, combustível e impostos. O agravamento de 10 p.p. por prejuízo não se aplica em 2026 a quem teve lucro tributável num dos 3 anos anteriores e entregou a tempo a Modelo 22 e a IES dos 2 anos anteriores, nem no ano de início de atividade e no seguinte.</p>`); }
   catch(e){ console.error(e); } };
+
+/* =========================================================================
+   1.30 — MÊS COMPLETO, CORREÇÕES FISCAIS, BENEFÍCIOS À COLETA, SUGESTÕES
+   · Um mês só conta como lançado se tiver gastos ou compras (classe 6, 31
+     ou 22) E movimentos de caixa/bancos (11/12). Mês só com vendas não conta.
+   · Correções fiscais (quadro 07) com lista e sugestão do balancete.
+   · Tributações autónomas: «Sugerir a partir do balancete».
+   · Prejuízos fiscais trazidos da análise de dezembro do ano anterior.
+   · Benefícios fiscais à coleta (RFAI, SIFIDE II, DLRR, outros) com limite.
+   · Derrama: concelho, taxa e fonte da tabela da AT à vista no passo 3.
+   ========================================================================= */
+function glMesFlags(Y){ const f={}; for(let p=1;p<=12;p++) f[p]={v:0,g:0,b:0};
+  for(const id in Y.acc){ const m=Y.acc[id].m||{}; const c2=id.slice(0,2);
+    for(const k in m){ const p=+k; if(!(p>=1&&p<=12)) continue; const d=+m[k][0]||0, c=+m[k][1]||0; if(d<0.005&&c<0.005) continue; const F=f[p];
+      if(c2==='71'||c2==='72') F.v=1; if(id[0]==='6'||c2==='31'||(c2==='22'&&c>0.005)) F.g=1; if(c2==='11'||c2==='12') F.b=1; } }
+  return f; }
+S.mesInfoC=S.mesInfoC||{};
+async function glMesInfo(nif,ano){ const Y=await glLoad(nif+'_'+ano); if(!Y) return null; const k=Y.id+'|'+(Y.carregadoEm||''); if(S.mesInfoC[k]) return S.mesInfoC[k];
+  const maxP=+Y.maxP||12; if(Y.ies) return S.mesInfoC[k]={ult:12,maxP:12,flags:null};
+  const f=glMesFlags(Y); let ult=0; for(let p=1;p<=maxP;p++) if(f[p].g&&f[p].b) ult=p; if(!ult) ult=maxP;
+  return S.mesInfoC[k]={ult,maxP,flags:f}; }
+apUltMes=async function(nif,ano){ try{ const I=await glMesInfo(nif,ano); if(I) return I.ult; }catch(e){ console.error(e); } try{ const X=await glIndex(); const m=X[nif+'_'+ano]; return m?(+m.maxP||12):12; }catch(e){ return 12; } };
+const _apTabBal130=apTabBal; apTabBal=async function(el){ await _apTabBal130.apply(this,arguments);
+  try{ const sel=S.apSel, sT=$('#abT',el); if(!sel||!sT) return; const I=await glMesInfo(sel.nif,sel.ano); if(!I||!I.flags) return;
+    [...sT.options].forEach(o=>{ const v=+o.value; if(v>I.ult){ const F=I.flags[v]; o.textContent=GL_MES[v-1]+(F.v&&!F.g?' — só vendas lançadas':F.v||F.g||F.b?' — lançamentos incompletos':' — sem lançamentos'); } }); }
+  catch(e){ console.error(e); } };
+
+/* ---------- Sugestões a partir do balancete ---------- */
+const apSaldoDev=a=>a.saldo>0.005?a.saldo:0, apSaldoCre=a=>a.saldo<-0.005?-a.saldo:0;
+function apSug(ap,re,cls,lado){ if(!re) return []; return (ap.accounts||[]).filter(a=>String(a.conta)[0]===cls&&re.test(a.desc||'')).map(a=>({conta:a.conta,desc:a.desc,v:r2(lado==='C'?apSaldoCre(a):apSaldoDev(a))})).filter(x=>x.v>0); }
+
+/* ---------- Correções fiscais (quadro 07) ---------- */
+const COR_CAT=[
+ ['mul','acrescimo','Multas, coimas, juros compensatórios e outros encargos por infrações','art. 23.º-A, n.º 1, e) CIRC',/multa|coima|penalidad|juros?\s+(compensat|de mora|morat)|infra[cç]/i,'6','D'],
+ ['ta','acrescimo','IRC, tributações autónomas e outros impostos sobre o lucro registados como gasto','art. 23.º-A, n.º 1, a) CIRC',/tribut\w*\s+aut[oó]nom|imposto sobre o rendimento|\bIRC\b|insufici[eê]ncia.*estimativa/i,'6','D'],
+ ['dnd','acrescimo','Despesas não documentadas ou sem documento comprovativo válido','art. 23.º-A, n.º 1, b) e c) CIRC',null],
+ ['don','acrescimo','Donativos acima dos limites do Estatuto dos Benefícios Fiscais (só a parte em excesso)','arts. 62.º a 66.º EBF',/donativ|mecenato/i,'6','D'],
+ ['dep','acrescimo','Depreciações não aceites (viaturas acima do limite, taxas acima das máximas, bens não utilizados)','art. 34.º CIRC e DR 25/2009',null],
+ ['imp','acrescimo','Imparidades e provisões não aceites fiscalmente','arts. 28.º a 39.º CIRC',null],
+ ['ajc','acrescimo','Ajudas de custo e km em viatura própria não faturados, sem mapa de controlo','art. 23.º-A, n.º 1, h) CIRC',null],
+ ['cpa','acrescimo','Gastos de períodos anteriores (correções a gastos)','art. 18.º, n.º 2 CIRC',/per[ií]odos?\s+anteriores|exerc[ií]cios?\s+anteriores/i,'6','D'],
+ ['mvc','acrescimo','Menos-valias contabilísticas','art. 46.º CIRC',/menos[\s-]*valia/i,'6','D'],
+ ['mvf','acrescimo','Mais-valias fiscais (incluindo a parte não reinvestida — 50%)','arts. 46.º e 48.º CIRC',null],
+ ['fin','acrescimo','Gastos de financiamento líquidos acima do limite (1 M€ ou 30% do EBITDA fiscal)','art. 67.º CIRC',null],
+ ['oac','acrescimo','Outro acréscimo','',null],
+ ['mva','deducao','Mais-valias contabilísticas','art. 46.º CIRC',/mais[\s-]*valia/i,'7','C'],
+ ['dup','deducao','Lucros e reservas de participações (eliminação da dupla tributação)','art. 51.º CIRC',/dividend|lucros?\s+(distribu|de participa)/i,'7','C'],
+ ['ice','deducao','Incentivo à capitalização das empresas (ICE)','art. 43.º-D EBF',null],
+ ['emp','deducao','Majoração da criação líquida de postos de trabalho','art. 19.º EBF',null],
+ ['rev','deducao','Reversões de imparidades e provisões tributadas em períodos anteriores','arts. 28.º-A e 39.º CIRC',null],
+ ['cpd','deducao','Rendimentos de períodos anteriores (correções a rendimentos)','art. 18.º, n.º 2 CIRC',/per[ií]odos?\s+anteriores|exerc[ií]cios?\s+anteriores/i,'7','C'],
+ ['ode','deducao','Outra dedução','',null]];
+const corCat=k=>COR_CAT.find(c=>c[0]===k);
+const _apRows130=apRows; apRows=function(list,kind){ if(kind!=='cor') return _apRows130.apply(this,arguments); const ap=S.ap;
+  return list.map((x,i)=>{ const c=x.cat?corCat(x.cat):null; const sg=c&&c[4]?apSug(ap,c[4],c[5],c[6]):[]; const tot=r2(sg.reduce((s,y)=>s+y.v,0));
+    const grp=t=>COR_CAT.filter(k=>k[1]===t).map(([k,tp,l,ref])=>`<option value="${k}" ${x.cat===k?'selected':''}>${esc(l)}${ref?' — '+esc(ref):''}</option>`).join('');
+    return `<div style="margin:0 0 10px;padding:10px 12px;border:1px solid var(--line2);border-radius:12px"><div class="toolbar" style="margin:0 0 6px"><select class="inp grow" data-corcat="${i}"><option value="">Escolher a correção…</option><optgroup label="Acrescer ao resultado (+)">${grp('acrescimo')}</optgroup><optgroup label="Deduzir ao resultado (−)">${grp('deducao')}</optgroup></select></div>
+     <div class="toolbar" style="margin:0"><select class="inp" data-ap="correcoes.${i}.tipo"><option value="acrescimo" ${x.tipo==='acrescimo'?'selected':''}>Acréscimo (+)</option><option value="deducao" ${x.tipo==='deducao'?'selected':''}>Dedução (−)</option></select><input class="inp grow" data-ap="correcoes.${i}.desc" type="text" value="${esc(x.desc||'')}" placeholder="Descrição"><input class="inp" style="width:160px" data-ap="correcoes.${i}.valor" type="number" step="0.01" value="${x.valor||''}" placeholder="Valor €"><button class="btn sm danger" data-rm="correcoes.${i}">${ico('x')}</button></div>
+     ${sg.length?`<div class="hint" style="margin-top:6px">${ico('eye')} No balancete: ${sg.slice(0,4).map(y=>`<b class="mono">${esc(y.conta)}</b> ${esc(y.desc)} ${eur(y.v)}`).join(' · ')}${sg.length>4?` · +${sg.length-4}`:''} — total <b>${eur(tot)}</b> <button class="btn sm" data-corusa="${i}" data-v="${tot}">Usar ${eur(tot)}</button>${x.cat==='don'?' <span class="st-warn">(só a parte acima do limite é acréscimo)</span>':''}</div>`:''}</div>`; }).join(''); };
+const _apTabCorr130=apTabCorr; apTabCorr=function(el){ _apTabCorr130.apply(this,arguments); const ap=S.ap;
+  try{ $$('[data-corcat]',el).forEach(sl=>sl.onchange=()=>{ const i=+sl.dataset.corcat, x=ap.correcoes[i], c=corCat(sl.value); if(!x) return; x.cat=sl.value||''; if(c){ x.tipo=c[1]; if(!x.desc||COR_CAT.some(k=>k[2]===x.desc)) x.desc=/^(oac|ode)$/.test(c[0])?'':c[2]; } apTabCorr(el); });
+    $$('[data-corusa]',el).forEach(b=>b.onclick=()=>{ const x=ap.correcoes[+b.dataset.corusa]; if(x){ x.valor=+b.dataset.v; apTabCorr(el); } });
+    // prejuízos trazidos da análise do ano anterior
+    const pc=$$('.card',el)[1]; if(pc&&ap._prejOrig&&!$('#prejOrig',el)) pc.querySelector('h3').insertAdjacentHTML('afterend',`<p id="prejOrig" class="hint st-ok" style="margin:0 0 8px"><b>${ico('check')} Trazidos da ${esc(ap._prejOrig)}.</b> Confirme com o quadro 09 da Modelo 22.</p>`);
+    // benefícios fiscais à coleta
+    ap.beneficios=ap.beneficios||[]; const r=apCalc(ap);
+    el.querySelector('.card:last-of-type'); const nx=el.lastElementChild;
+    nx.insertAdjacentHTML('beforebegin',`<div class="card" style="margin-top:16px" id="bnCard"><h3>${ico('percent')} Benefícios fiscais à coleta <span class="r"><span class="badge b-info">quadro 10 · art. 90.º CIRC</span></span></h3><p class="hint">Abatem ao IRC (coleta), não ao lucro. Indique o benefício que vai usar neste exercício; o programa aplica o limite de cada um sobre a coleta (editável).</p>
+      ${ap.beneficios.map((b,i)=>`<div style="margin:0 0 10px;padding:10px 12px;border:1px solid var(--line2);border-radius:12px"><div class="toolbar" style="margin:0 0 6px"><select class="inp grow" data-bncat="${i}"><option value="">Escolher o benefício…</option>${BEN_CAT.map(([k,l,ref,lim])=>`<option value="${k}" ${b.cat===k?'selected':''}>${esc(l)} — ${esc(ref)}${lim!=null?' · até '+apPct(lim)+' da coleta':''}</option>`).join('')}</select></div>
+        <div class="toolbar" style="margin:0"><input class="inp grow" data-ap="beneficios.${i}.desc" type="text" value="${esc(b.desc||'')}" placeholder="Descrição (ex.: RFAI 2026 — investimento em máquinas)"><input class="inp" style="width:170px" data-ap="beneficios.${i}.valor" type="number" step="0.01" value="${b.valor||''}" placeholder="Benefício a usar €"><label class="hint" style="white-space:nowrap">limite</label><input class="inp" style="width:80px" data-ap="beneficios.${i}.lim" data-pct="1" type="text" inputmode="decimal" value="${apPctIn(b.lim)}"><b>%</b><button class="btn sm danger" data-bnrm="${i}">${ico('x')}</button></div>
+        ${r.benef&&r.benef[i]&&r.benef[i].usado<(+b.valor||0)-0.005?`<div class="hint st-warn" style="margin-top:4px">Pelo limite, só ${eur(r.benef[i].usado)} podem ser deduzidos neste exercício; o restante fica para reporte (confirme o prazo do benefício).</div>`:''}</div>`).join('')}
+      <button class="btn sm" id="bnAdd">+ Adicionar benefício</button>${r.dedColeta?`<p class="hint" style="margin-top:8px">Coleta ${eur(r.irc)} · deduções <b>${eur(r.dedColeta)}</b> · IRC após benefícios <b>${eur(r.irc-r.dedColeta)}</b></p>`:''}</div>`);
+    $('#bnAdd',el).onclick=()=>{ ap.beneficios.push({cat:'',desc:'',valor:0,lim:0.5}); apTabCorr(el); };
+    $$('[data-bnrm]',el).forEach(b=>b.onclick=()=>{ ap.beneficios.splice(+b.dataset.bnrm,1); apTabCorr(el); });
+    $$('[data-bncat]',el).forEach(sl=>sl.onchange=()=>{ const b=ap.beneficios[+sl.dataset.bncat], c=BEN_CAT.find(k=>k[0]===sl.value); if(!b) return; b.cat=sl.value||''; if(c){ if(c[3]!=null) b.lim=c[3]; if(!b.desc||BEN_CAT.some(k=>k[1]===b.desc)) b.desc=c[0]==='out'?'':c[1]; } apTabCorr(el); });
+    apBind($('#bnCard',el),()=>{}); }
+  catch(e){ console.error(e); } };
+const BEN_CAT=[
+ ['rfai','RFAI — Regime Fiscal de Apoio ao Investimento','CFI, arts. 22.º a 26.º',0.5],
+ ['rfai100','RFAI — nos 3 primeiros anos de atividade','CFI, art. 23.º',1],
+ ['sifide','SIFIDE II — investigação e desenvolvimento','CFI, arts. 35.º a 42.º',1],
+ ['dlrr','DLRR — lucros retidos e reinvestidos (média empresa)','CFI, art. 29.º, n.º 3',0.25],
+ ['dlrr50','DLRR — lucros retidos e reinvestidos (micro e pequena empresa)','CFI, art. 29.º, n.º 4',0.5],
+ ['out','Outro benefício à coleta (CFEI, contratual…)','indicar o limite',1]];
+const _apCalc130=apCalc; apCalc=function(ap){ const r=_apCalc130.apply(this,arguments); try{ const B=(ap&&ap.beneficios)||[]; let resto=Math.max(0,r.irc), tot=0; const det=[];
+    for(const b of B){ const v=Math.max(0,+b.valor||0), lim=apRate(b.lim==null?1:b.lim); const u=r2(Math.max(0,Math.min(v,r.irc*lim,resto))); det.push({cat:b.cat,desc:b.desc,valor:v,lim,usado:u}); resto-=u; tot+=u; }
+    r.benef=det; r.dedColeta=r2(tot); if(tot>0){ r.totalImposto=r.totalImposto-tot; r.resultadoLiquidoFinal=r.resultadoLiquidoFinal+tot; } }catch(e){ console.error(e); } return r; };
+const _apRestore130=apRestore; apRestore=function(st){ const ap=_apRestore130.apply(this,arguments); if(st&&Array.isArray(st.beneficios)) ap.beneficios=st.beneficios; return ap; };
+
+/* ---------- Tributações autónomas: sugerir a partir do balancete ---------- */
+const TA_SUG=[['rep',/representa[cç]/i],['ajc',/ajudas?\s+de\s+custo|quil[oó]metr|\bkms?\b|desloca[cç][aã]o.*viatura\s+pr[oó]pria/i],['v8',/viatur|autom[oó]ve|combust[ií]v|gas[oó]leo|gasolina|portage|estacionament|renting|\biuc\b|imposto\s+[uú]nico|equipamento\s+de\s+transporte/i]];
+function taSugerir(el){ const ap=S.ap; const rows=[]; const vistos=new Set();
+  for(const [cat,re] of TA_SUG) for(const a of ap.accounts||[]){ const c=String(a.conta); if(c[0]!=='6'||c.startsWith('63')&&cat!=='ajc'||vistos.has(c)||!re.test(a.desc||'')||apSaldoDev(a)<=0) continue; vistos.add(c); rows.push({conta:c,desc:a.desc,v:r2(apSaldoDev(a)),cat}); }
+  if(!rows.length) return toast('Não encontrei no balancete contas de viaturas, representação ou ajudas de custo. Indique as bases à mão.','ok');
+  const opt=k=>TA_CAT.filter(c=>c[3]!=null).map(([key,l,n,t])=>`<option value="${key}" ${key===k?'selected':''}>${apPct(t)} · ${esc(l)}</option>`).join('');
+  modal(`${ico('eye')} Sugestões do balancete para as tributações autónomas`,`<p class="hint">Marque só as contas sujeitas a tributação autónoma e escolha a categoria (nas viaturas, o escalão depende do custo de aquisição de cada viatura). Nada entra sem a sua confirmação.</p>
+    <div class="tbl-wrap" style="max-height:52vh"><table class="t"><thead><tr><th></th><th>Conta</th><th>Descrição</th><th class="num">Saldo</th><th>Categoria</th></tr></thead><tbody>${rows.map((x,i)=>`<tr><td><input type="checkbox" data-tsk="${i}" ${x.cat!=='v8'||/viatur|combust|gas[oó]leo|gasolina/i.test(x.desc)?'checked':''}></td><td class="mono">${esc(x.conta)}</td><td>${esc(x.desc)}</td><td class="num">${eur(x.v)}</td><td><select class="inp" data-tsc="${i}" style="min-width:260px">${opt(x.cat)}</select></td></tr>`).join('')}</tbody></table></div>`,
+    `<button class="btn" onclick="closeModal()">Cancelar</button><button class="btn pri" id="tsOk">${ico('check')} Adicionar às tributações autónomas</button>`);
+  $('#tsOk').onclick=()=>{ const by={}; rows.forEach((x,i)=>{ if(!$(`[data-tsk="${i}"]`).checked) return; const k=$(`[data-tsc="${i}"]`).value; (by[k]=by[k]||[]).push(x); });
+    const L=ap.autonomas.filter(a=>(+a.base||0)>0||a.cat); for(const k in by){ const c=taCat(k); L.push({cat:k,desc:c[1]+' — contas '+by[k].map(x=>x.conta).join(', '),base:r2(by[k].reduce((s,x)=>s+x.v,0)),taxa:c[3]}); }
+    ap.autonomas=L.length?L:[{desc:'',base:0,taxa:0.10}]; closeModal(); apTabFisc(el); toast(`${ico('check')} Bases sugeridas adicionadas — confirme as categorias e os valores`,'ok'); }; }
+
+/* ---------- Passo 3: derrama da tabela da AT + botão de sugestão das TA ---------- */
+const _apTabFisc130=apTabFisc; apTabFisc=function(el){ _apTabFisc130.apply(this,arguments); const ap=S.ap, P=ap.parametros;
+  try{ const add=$('[data-add="autonomas"]',el); if(add&&!$('#taSug',el)){ add.insertAdjacentHTML('afterend',` <button class="btn sm" id="taSug">${ico('eye')} Sugerir a partir do balancete</button>`); $('#taSug',el).onclick=()=>taSugerir(el); }
+    const dm=$('[data-ap="parametros.derramaMun"]',el); const card=dm&&dm.closest('.card'); if(card&&!$('#derInfo',card)){ const f=(S.EMP||{})[ap.nif]; const D=f?derInfo(f,ap.ano):null; let h='';
+      if(!f||!f.concelho) h=`<b class="st-warn">${ico('alert')} A ficha da empresa não tem concelho:</b> a derrama não foi preenchida pela tabela da AT. Preencha o concelho em Empresas (ou carregue a IES) ou escreva a taxa.`;
+      else if(D){ const t=D.taxa; h=`<b>Tabela da AT:</b> ${esc(f.concelho)} — ${t==null?'não encontrado':`<b>${apPct(t)}</b>`}${D.motivo?' · '+esc(D.motivo):''}${D.M&&D.M.fonte?' · '+esc(D.M.fonte):''}${(D.avisos||[]).length?`<br><span class="st-warn">${esc(D.avisos.join(' · '))}</span>`:''}${t!=null&&Math.abs(apRate(P.derramaMun)-t)>1e-9?` <button class="btn sm" id="derUsa">Usar ${apPct(t)}</button>`:''}`; }
+      card.insertAdjacentHTML('beforeend',`<p id="derInfo" class="hint" style="margin-top:8px">${h}</p>`);
+      if($('#derUsa',card)) $('#derUsa',card).onclick=()=>{ P.derramaMun=D.taxa; apTabFisc(el); };
+      if(P.derramaBase!=='lucroTributavel'){ const r=apCalc(ap); card.insertAdjacentHTML('beforeend',`<p class="hint st-warn" style="margin-top:6px"><b>${ico('alert')} A derrama municipal incide sobre o lucro tributável</b> (art. 18.º, n.º 1 da Lei 73/2013), antes da dedução de prejuízos.${r.dedPrej&&r.dedPrej.deduzido>0?` Nesta análise a diferença é de ${eur(r.dedPrej.deduzido*apRate(P.derramaMun))}.`:''} <button class="btn sm" id="derLT">Mudar para lucro tributável</button></p>`); $('#derLT',card).onclick=()=>{ P.derramaBase='lucroTributavel'; apTabFisc(el); }; } } }
+  catch(e){ console.error(e); } };
+
+/* ---------- Prejuízos fiscais trazidos da análise de dezembro do ano anterior ---------- */
+const _apFromSaft130=apFromSaft; apFromSaft=async function(nif,ano){ const ap=await _apFromSaft130.apply(this,arguments); if(!ap) return ap;
+  try{ const vazio=!(ap.prejuizos||[]).some(p=>(+p.valor||0)>0); if(!vazio) return ap; const ant=String(+ano-1);
+    const L=(await apList()).filter(m=>m.nif===nif&&String(m.ano)===ant&&String(m.data||'').slice(5,7)==='12').sort((a,b)=>String(b.guardadoEm).localeCompare(String(a.guardadoEm)));
+    if(!L.length) return ap; const st=await plApLer(L[0].id); if(!st) return ap; const a2=apRestore(st); const r2_=apCalc(a2);
+    const rem=[]; for(const p of r2_.prejuizos){ const u=(r2_.dedPrej.detalhe.find(d=>d.ano===p.ano)||{}).usado||0; const v=r2(p.valor-u); if(v>0.005) rem.push({ano:String(p.ano),valor:v}); }
+    if(r2_.lucroTributavel<-0.005) rem.push({ano:ant,valor:r2(-r2_.lucroTributavel)});
+    if(rem.length){ ap.prejuizos=rem; ap._prejOrig=`análise guardada de ${dtPT(L[0].data)}`; } }
+  catch(e){ console.error(e); } return ap; };
+
+/* =========================================================================
+   1.31 — MENOS SÍTIOS, MAIS CLAREZA
+   · Importação em 2 sítios: «Importar SAF-T de faturação» (grupo Faturação)
+     e «Importar SAF-T de contabilidade» (grupo Contabilidade). O programa
+     reconhece sempre o tipo do ficheiro.
+   · Demonstrações & IRC: empresa, exercício e mês escolhidos UMA vez, na barra
+     do topo. O passo 1 deixa de repetir a escolha.
+   · Todos os campos de valores e listas em fundo branco.
+   · Cada passo diz o que faz e porquê.
+   ========================================================================= */
+(function(){ const st=document.createElement('style'); st.textContent=`
+select.inp:not([disabled]){background-color:#FFFFFF!important;color:#0B1324!important;border:1.5px solid #8FB3DA!important;font-weight:600}
+select.inp:not([disabled]):focus{border-color:#0891B2!important;box-shadow:0 0 0 3px rgba(34,211,238,.35)!important}
+select.inp option,select.inp optgroup{background:#FFFFFF;color:#0B1324}
+.apGuia{margin:10px 0 0;padding:10px 14px;border-radius:12px;background:color-mix(in srgb,var(--acc) 8%,transparent);border:1px solid color-mix(in srgb,var(--acc) 30%,transparent);font-size:13px;line-height:1.5}
+.apGuia b{color:var(--ink,#fff)}
+#apHdr{display:flex!important;flex-direction:row!important;flex-wrap:wrap;gap:12px;align-items:flex-end;width:100%;margin:0 0 10px}
+#apHdr>label.fld{display:flex;flex-direction:column;margin:0;flex:0 0 auto}
+#apHdr>label.fld:first-child{flex:1 1 320px}`; document.head.appendChild(st); })();
+
+VIEWS.impfat=['Importar SAF-T de faturação','Ficheiros mensais (ou de vários meses) do programa de faturação — validação, IVA, vendas e clientes'];
+VIEWS.impctb=['Importar SAF-T de contabilidade','Ficheiro do exercício do programa de contabilidade — balancete, razão, Demonstrações & IRC e análise plurianual'];
+if(typeof MENU_TXT!=='undefined'){ MENU_TXT.impfat='Importar SAF-T de faturação'; MENU_TXT.impctb='Importar SAF-T de contabilidade'; }
+if(typeof MENU_G!=='undefined'){ const gf=MENU_G.find(x=>x.id==='fat'), gc=MENU_G.find(x=>x.id==='ctb'), gm=MENU_G.find(x=>x.id==='cmd');
+  if(gf&&!gf.v.includes('impfat')) gf.v.unshift('impfat'); if(gc&&!gc.v.includes('impctb')) gc.v.unshift('impctb'); if(gm) gm.v=gm.v.filter(v=>v!=='importar'); }
+(function(){ const nav=$('#nav'); if(!nav) return;
+  for(const [v,l] of [['impfat','Importar SAF-T de faturação'],['impctb','Importar SAF-T de contabilidade']]) if(!$(`.nav[data-v="${v}"]`)){ nav.insertAdjacentHTML('beforeend',`<div class="nav" data-v="${v}"><svg class="i"><use href="#i-upload"/></svg>${l}</div>`); $(`.nav[data-v="${v}"]`).onclick=()=>go(v); }
+  const im=$('.nav[data-v="importar"]'); if(im) im.style.display='none'; })();
+const _go131=go; go=function(v){ let alias=null;
+  if(v==='importar'){ const g=typeof menuGrupo==='function'?menuGrupo(S.view):null; if(g&&g.id==='ctb') v='impctb'; else if(g&&g.id==='fat'||S.view==='painel') v='impfat'; }
+  if(v==='impfat'||v==='impctb'){ alias=v; S.impModo=v; _go131.call(this,'importar'); } else { S.impModo=null; _go131.apply(this,arguments); }
+  try{ if(alias){ $$('.nav').forEach(n=>n.classList.toggle('on',n.dataset.v===alias)); $('#vTitle').textContent=VIEWS[alias][0]; $('#vSub').textContent=VIEWS[alias][1]; impBanner(); }
+    const g=typeof menuGrupo==='function'?menuGrupo(alias||S.view):null; const cx=$('#ctx'); if(cx) cx.style.display=g&&g.id==='ctb'?'none':''; }catch(e){ console.error(e); } };
+function impBanner(){ const el=$('#v-importar'); if(!el) return; const old=$('#impModoBar',el); if(old) old.remove(); if(!S.impModo) return; const ctb=S.impModo==='impctb';
+  el.insertAdjacentHTML('afterbegin',`<div id="impModoBar" class="card" style="margin-bottom:14px;padding:14px 18px;border-left:5px solid ${ctb?'#F5B544':'#34D399'}"><div style="font-size:16px"><b>${ico('upload')} ${ctb?'SAF-T de contabilidade':'SAF-T de faturação'}</b></div>
+    <div class="hint" style="margin-top:4px">${ctb?'Exporte do programa de contabilidade o SAF-T do exercício (pode vir até dezembro mesmo que só esteja lançado até um mês: o programa deteta o último mês completo). Pode carregar vários anos de uma vez. Fica disponível em <b>Contabilidade</b>, <b>Demonstrações & IRC</b> e <b>Análise plurianual</b>.':'Carregue os SAF-T mensais (ou de vários meses) do programa de faturação; pode largar vários de uma vez. Ficam disponíveis em <b>Validação</b>, <b>Mapa IVA & DP</b>, <b>Análises de gestão</b>, <b>Evolução</b> e <b>Financeiro</b>.'} Se largar aqui um ficheiro do outro tipo, o programa reconhece-o e guarda-o no sítio certo.</div></div>`); }
+const _renImp131=RENDER.importar; if(_renImp131) RENDER.importar=function(){ const r=_renImp131.apply(this,arguments); try{ if(r&&r.then) r.then(()=>impBanner()); else impBanner(); }catch(e){} return r; };
+glPick=function(){ go('impctb'); };
+empSaftPick=function(nif){ closeModal&&closeModal(); go('impctb'); };
+
+/* ---------- Demonstrações & IRC: uma só escolha de empresa / exercício / mês ---------- */
+const AP_GUIA={
+ bal:['Escolher o balancete (empresa, exercício e mês) e confirmar o que o programa detetou.','É a base de tudo: confirme o período na faixa dourada e veja à direita o que falta indicar (existências, amortizações).'],
+ exist:['Indicar a existência final e as amortizações que a contabilidade ainda não tem lançadas.','Sem elas o custo das vendas e o resultado ficam errados. As amortizações indicam-se pelo valor anual; o programa usa a parte do período.'],
+ fisc:['Confirmar as taxas de IRC, a derrama do concelho, o limite de prejuízos e as tributações autónomas.','Definem o imposto estimado. A derrama vem da tabela da AT pelo concelho da ficha; as tributações autónomas escolhem-se da lista.'],
+ corr:['Acrescer e deduzir ao resultado (quadro 07), indicar prejuízos a deduzir e benefícios à coleta.','Passam do resultado contabilístico ao lucro tributável e ao IRC. Use as sugestões do balancete e confirme.'],
+ dem:['Ver o Balanço e a Demonstração dos Resultados no modelo SNC, com o ano anterior ao lado.','É o que o cliente e o banco leem. O balanço fecha sempre; diferenças aparecem identificadas no capital próprio.'],
+ irc:['Ver o IRC estimado, os pagamentos por conta e o IRC a pagar ou a recuperar.','Diz ao cliente quanto vai pagar e quando, e se o 3.º pagamento por conta pode ser limitado.'],
+ rac:['Ver os rácios de liquidez, autonomia, rentabilidade e prazos, com a leitura para a banca.','Mostram a saúde financeira e os pontos que o banco vai perguntar.'],
+ par:['Rever o parecer escrito para o cliente.','Resume as conclusões em linguagem simples. Leia antes de entregar.']};
+const _renAp131=RENDER.apuramento; RENDER.apuramento=async function(){ const r=await _renAp131.apply(this,arguments);
+  try{ const el=$('#v-apuramento'), bar=el&&el.querySelector('.pbar'); if(!bar) return r; const ap=S.ap;
+    const tabs=$('#apTabs',el); if(tabs&&!$('#apGuia',el)){ const k=S.apTab||'bal', G=AP_GUIA[k], n=AP_TABS.findIndex(x=>x[0]===k)+1; if(G) tabs.insertAdjacentHTML('afterend',`<div id="apGuia" class="apGuia"><b>Passo ${n} de ${AP_TABS.length} · O que faz:</b> ${G[0]} <b>Porquê:</b> ${G[1]}</div>`); }
+    const X=await glIndex(); const metas=Object.values(X); const cos=new Map(); for(const m of metas){ const c=cos.get(m.nif)||{nif:m.nif,anos:[]}; c.anos.push(m); cos.set(m.nif,c); }
+    const isSaft=ap.src&&ap.src.kind==='saft'; if(!(isSaft||(!ap.accounts.length&&cos.size))) return r;
+    const tb=bar.querySelector('.toolbar'); if(!tb||$('#apHdr',bar)) return r; tb.style.justifyContent='flex-end';
+    ['empresa','data','ano'].forEach(k=>{ const i=tb.querySelector(`[data-ap="${k}"]`); const l=i&&i.closest('label'); if(l) l.style.display='none'; });
+    const sel=S.apSel||(S.apSel={}); if(isSaft){ sel.nif=ap.src.nif; sel.ano=String(ap.src.ano); sel.to=+ap.src.to||12; sel.enc=ap.src.enc!=null?+ap.src.enc:1; }
+    const co=cos.get(sel.nif); const anos=co?co.anos.map(m=>String(m.ano)).sort():[]; const meta=co&&co.anos.find(m=>String(m.ano)===String(sel.ano));
+    const I=co&&sel.ano?await glMesInfo(sel.nif,sel.ano):null; const ult=I?I.ult:12;
+    const mOpt=GL_MES.map((m,i)=>{ const v=i+1; let t=m; if(I&&I.flags){ if(v===ult) t+=' — último mês lançado'; else if(v>ult){ const F=I.flags[v]; t+=F&&F.v&&!F.g?' — só vendas lançadas':F&&(F.v||F.g||F.b)?' — incompleto':' — sem lançamentos'; } } return `<option value="${v}" ${v===+sel.to?'selected':''}>${t}</option>`; }).join('');
+    tb.insertAdjacentHTML('beforebegin',`<div id="apHdr">
+      <label class="fld" style="flex:1;min-width:280px">Empresa<select class="inp" id="hdN">${!sel.nif?'<option value="">Escolher empresa…</option>':''}${empOpcoes(sel.nif,new Set(cos.keys()),'contabilidade')}</select></label>
+      ${co?`<label class="fld">Exercício<select class="inp" id="hdA">${anos.map(a=>`<option ${a===String(sel.ano)?'selected':''}>${a}</option>`).join('')}</select></label>
+      <label class="fld" style="min-width:250px">Análise de janeiro até<select class="inp" id="hdT">${mOpt}</select></label>
+      ${meta&&(meta.closed||meta.has13)&&+sel.to===12?`<label class="fld">Encerramento<select class="inp" id="hdE">${GL_ENC.filter(([k])=>k!=='2'||meta.closed).map(([k,l])=>`<option value="${k}" ${String(sel.enc)===k?'selected':''}>${l}</option>`).join('')}</select></label>`:''}`
+      :(sel.nif?`<div class="hint" style="padding-bottom:8px"><b class="st-warn">${ico('alert')} Esta empresa ainda não tem SAF-T de contabilidade.</b> <button class="btn sm pri" onclick="go('impctb')">${ico('upload')} Importar SAF-T de contabilidade</button> ou use um balancete em Excel no passo 1.</div>`:'')}</div>`);
+    const carregar=async(nif,ano,to,enc)=>{ await apFromSaft(nif,ano,to,to===12?enc:0,true); const t=(S.ap.src&&+S.ap.src.to)||to; S.apSel={nif,ano:String(ano),to:t,enc:to===12?enc:1}; toast(`${ico('check')} ${esc(S.ap.empresa)} · ${ano} · janeiro a ${GL_MES[t-1].toLowerCase()}`,'ok'); S.apTab=S.apTab||'bal'; RENDER.apuramento(); };
+    $('#hdN',bar).onchange=e=>{ const n=e.target.value; if(!n) return; if(cos.has(n)) apTrocaEmpresa(n); else { if(ap.accounts.length&&!confirm(`Passar para ${empNomeDe(n)}? A análise aberta perde as alterações não guardadas.`)){ RENDER.apuramento(); return; } S.ap=apNew(); S.ap.nif=n; S.ap.empresa=empNomeDe(n); S.ap.fixo=1; S.apSel={nif:n,ano:'',to:0,enc:1}; S.apTab='bal'; RENDER.apuramento(); } };
+    if($('#hdA',bar)) $('#hdA',bar).onchange=async e=>{ const a=e.target.value; if(ap.accounts.length&&a!==String(ap.ano)&&!confirm(`Mudar para o exercício de ${a}? A análise aberta perde as alterações não guardadas.`)){ RENDER.apuramento(); return; } const u=await apUltMes(sel.nif,a); await carregar(sel.nif,a,u,1); };
+    if($('#hdT',bar)) $('#hdT',bar).onchange=async e=>{ const v=+e.target.value; if(v>ult){ if(!confirm(`ATENÇÃO: a contabilidade de ${sel.ano} só tem lançamentos completos até ${GL_MES[ult-1].toUpperCase()}.\n\nSe analisar até ${GL_MES[v-1].toUpperCase()}, os meses seguintes entram incompletos. As vendas dos SAF-T de faturação NÃO entram na análise.\n\nQuer mesmo analisar até ${GL_MES[v-1].toLowerCase()}?`)){ RENDER.apuramento(); return; } S.apForcaMes[sel.nif+'_'+sel.ano+'_'+v]=1; } await carregar(sel.nif,sel.ano,v,sel.enc!=null?+sel.enc:1); };
+    if($('#hdE',bar)) $('#hdE',bar).onchange=async e=>{ const v=+e.target.value; if(v===2&&!confirm('Com o apuramento de resultados incluído, as classes 6 e 7 ficam saldadas e o resultado não pode ser calculado. Continuar mesmo assim?')){ RENDER.apuramento(); return; } await carregar(sel.nif,sel.ano,12,v); }; }
+  catch(e){ console.error(e); } return r; };
+const _apTabBal131=apTabBal; apTabBal=async function(el){ await _apTabBal131.apply(this,arguments);
+  try{ const ap=S.ap; if(!(ap.src&&ap.src.kind==='saft')) return; const n=$('#abN',el); const cA=n&&n.closest('.card'); if(!cA) return; const cB=$('#abX',el)&&$('#abX',el).closest('.card');
+    cA.innerHTML=`<h3>${ico('book')} Balancete em análise <span class="r"><span class="badge b-ok">SAF-T de contabilidade</span></span></h3>
+      <p style="margin:4px 0 8px;font-size:15px"><b>${esc(ap.empresa)}</b> · ${esc(ap.ano)} · janeiro a ${GL_MES[(+ap.src.to||12)-1].toLowerCase()} · ${n0(ap.accounts.length)} contas</p>
+      <p class="hint">Para mudar de empresa, exercício ou mês use a barra no topo — a escolha vale para todos os passos. O comparativo com o ano anterior é escolhido sozinho (abaixo).</p>
+      <div class="row" style="gap:8px;margin-top:10px"><button class="btn sm" onclick="go('impctb')">${ico('upload')} Importar outro SAF-T de contabilidade</button>${cB?`<button class="btn sm" id="abXv">${ico('file')} Usar um balancete em Excel</button>`:''}</div>`;
+    if(cB){ cB.style.display='none'; const g=cA.parentElement; if(g) g.style.gridTemplateColumns='1fr'; $('#abXv',el).onclick=()=>{ cB.style.display=''; g.style.gridTemplateColumns=''; $('#abXv',el).remove(); }; } }
+  catch(e){ console.error(e); } };
+
+/* =========================================================================
+   1.32 — LANÇAMENTOS A REVER · ANOMALIAS MÊS A MÊS · O QUE PEDIR AO CLIENTE
+   · No carregamento do SAF-T de contabilidade, cada lançamento recebe pontos
+     de risco (numerário ≥ 3 000 €, sócios, capital próprio, fim de semana e
+     feriados, valores redondos, descrição genérica, registo tardio, fim de
+     ano, valor fora do habitual, estornos). Fica guardada só a lista dos
+     150 lançamentos com mais pontos — o SAF-T continua a não ser guardado.
+   · Anomalias: cada conta de gastos e rendimentos comparada consigo própria
+     (picos, meses sem o lançamento habitual, valores negativos).
+   · O que pedir ao cliente: lista automática, editável, para email ou PDF.
+   ========================================================================= */
+(function(){ const st=document.createElement('style'); st.textContent=`
+.lx-hero{display:flex;gap:16px;align-items:center;padding:16px 20px;border-radius:16px;background:linear-gradient(135deg,rgba(212,160,23,.16),rgba(34,211,238,.06));border:1px solid rgba(212,160,23,.45);margin-bottom:14px}
+.lx-hero .lx-n{font-size:34px;font-weight:800;color:#E8B931;line-height:1;font-variant-numeric:tabular-nums}
+.lx-hero .lx-t{font-size:15px;font-weight:700}.lx-hero .lx-s{font-size:12.5px;opacity:.8;margin-top:3px}
+.lx-chips{display:flex;flex-wrap:wrap;gap:6px;margin:0 0 12px}
+.lx-chip{cursor:pointer;border:1px solid var(--line2);border-radius:999px;padding:5px 11px;font-size:12px;background:var(--bg2);transition:.15s;white-space:nowrap}
+.lx-chip b{margin-left:5px;color:#E8B931}.lx-chip.on{background:#E8B931;color:#111;border-color:#E8B931}.lx-chip.on b{color:#111}
+.lx-sc{display:inline-flex;align-items:center;justify-content:center;width:30px;height:30px;border-radius:50%;font-weight:800;font-size:13px;color:#111;background:linear-gradient(135deg,#F7D774,#C9971C)}
+.lx-sc.s3{background:linear-gradient(135deg,#FDE68A,#E8B931)}.lx-sc.s5{background:linear-gradient(135deg,#FDBA74,#EA8A0C)}.lx-sc.s7{background:linear-gradient(135deg,#FCA5A5,#E0663A)}
+.lx-tag{display:inline-block;font-size:11px;padding:2px 7px;border-radius:6px;margin:1px 2px;background:rgba(232,185,49,.14);border:1px solid rgba(232,185,49,.35)}
+.lx-row{cursor:pointer}.lx-row:hover td{background:rgba(232,185,49,.06)}
+.lx-det td{background:var(--bg2)!important;padding:10px 14px!important}
+.lx-spark{display:inline-flex;gap:2px;align-items:flex-end;height:22px;vertical-align:middle}
+.lx-spark i{display:block;width:5px;border-radius:2px 2px 0 0;background:rgba(148,163,184,.55)}.lx-spark i.hl{background:#E8B931}.lx-spark i.zr{background:rgba(148,163,184,.18);height:2px!important}
+.lx-grp{margin:12px 0 4px;font-size:12px;font-weight:800;letter-spacing:.12em;text-transform:uppercase;color:#E8B931}
+.lx-it{display:flex;gap:10px;align-items:flex-start;padding:7px 10px;border-radius:10px;border:1px solid var(--line2);margin:5px 0;background:var(--bg2)}
+.lx-it input[type=checkbox]{margin-top:3px;width:16px;height:16px;accent-color:#E8B931}
+.btn.gold{background:linear-gradient(135deg,#F7D774,#C9971C);color:#111;border-color:#C9971C;font-weight:700}`; document.head.appendChild(st); })();
+
+/* ---------- Feriados nacionais (para o sinal «feriado») ---------- */
+function glFeriadosPT(y){ y=+y; const A=y%19,B=Math.floor(y/100),C=y%100,D=Math.floor(B/4),E=B%4,F=Math.floor((B+8)/25),G=Math.floor((B-F+1)/3),H=(19*A+B-D-G+15)%30,I=Math.floor(C/4),K=C%4,L=(32+2*E+2*I-H-K)%7,M=Math.floor((A+11*H+22*L)/451),mo=Math.floor((H+L-7*M+114)/31),da=((H+L-7*M+114)%31)+1;
+  const pas=Date.UTC(y,mo-1,da), d=n=>new Date(pas+n*864e5).toISOString().slice(0,10);
+  return new Set(['01-01','04-25','05-01','06-10','08-15','10-05','11-01','12-01','12-08','12-25'].map(x=>y+'-'+x).concat([d(-2),d(0),d(60)])); }
+const RS_LBL={cx:['Numerário ≥ 3 000 €','Pagamentos ou recebimentos em numerário de 3 000 € ou mais são proibidos (art. 63.º-E LGT).',3],cx1:['Caixa ≥ 1 000 €','Movimento de caixa relevante: confirmar o documento.',1],soc:['Sócios / outros devedores e credores','Movimentos de 2 500 € ou mais em sócios (26) ou outros devedores e credores (278): provar a origem e o destino.',2],cap:['Capital próprio movimentado','Lançamento na classe 5 durante o ano: confirmar a deliberação ou o documento.',2],vcx:['Vendas diretas por caixa','Vendas creditadas com débito a caixa de 1 000 € ou mais.',1],red:['Valor redondo','Total redondo (múltiplo de 500 €, a partir de 1 000 €).',1],desc:['Sem descrição ou genérica','«Diversos», «Regularização», «Acerto»… — difícil de justificar numa inspeção.',1],fds:['Fim de semana','Data do documento a um sábado ou domingo (fora de diários de vendas, compras e salários).',2],fer:['Feriado nacional','Data do documento num feriado nacional.',2],tarde:['Registado tarde','Introduzido no programa mais de 60 dias depois do fim do mês.',1],fecho:['Fim de ano','Lançamento nos períodos de regularização (13 a 15) de 5 000 € ou mais.',1],alto:['Muito acima do habitual','Valor de 10 000 € ou mais, muito acima dos lançamentos habituais da empresa (entre os maiores do ano).',1],anul:['Estornado','Existe um lançamento exatamente inverso no espaço de 45 dias.',1]};
+function glRisco(R,Y){ const G=R&&R.gl; if(!G||!G.tx||!G.tx.length) return null; const N=G.tx.length, fer={}; const FER=y=>fer[y]||(fer[y]=glFeriadosPT(y)); const jd=t=>(G.jr[t.j]||{}).desc||'';
+  const tot=new Float64Array(N); for(let i=0;i<N;i++){ const t=G.tx[i]; let x=0; for(let k=t.l0;k<t.l0+t.ln;k++){ const v=G.lv[k]; if(v>0) x+=v; } tot[i]=x; }
+  const srt=Array.from(tot).filter(v=>v>0).sort((a,b)=>a-b); const med=srt.length?srt[Math.floor(srt.length/2)]:0, p99=srt.length?srt[Math.min(srt.length-1,Math.floor(srt.length*0.99))]:0;
+  const key=(t,neg)=>{ const a=[]; for(let k=t.l0;k<t.l0+t.ln;k++) a.push(G.la[k]+':'+Math.round((neg?-1:1)*G.lv[k]*100)); return a.sort().join('|'); };
+  const km=new Map(); for(let i=0;i<N;i++){ if(tot[i]<100) continue; const k=key(G.tx[i],false); if(!km.has(k)) km.set(k,[]); km.get(k).push(i); }
+  const GEN=/^\s*(diversos?|div\.?|lan[cç]\.?|lan[cç]amentos?|regulariza\w*|acertos?|corre[cç][aã]o|corre[cç][oõ]es|transfer[eê]ncias?|transf\.?|movimentos?|mov\.?|outros?|[-.\/ *]*)\s*$/i;
+  const AUTO=/vend|fatur|compra|recib|\bpos\b|caixa registadora|sal[aá]rio|vencimento|processamento|pessoal/i;
+  const cnt={}, out=[];
+  for(let i=0;i<N;i++){ const t=G.tx[i], T=tot[i]; if(T<50) continue; const J=jd(t); if(t.tt==='A'||/apuramento de resultados/i.test(J)) continue;
+    const sg=[]; let sc=0; const add=c=>{ sg.push(c); sc+=RS_LBL[c][2]; };
+    if(t.d&&!AUTO.test(J)){ const wd=new Date(t.d+'T12:00:00Z').getUTCDay(); if(wd===0||wd===6) add('fds'); else if(FER(t.d.slice(0,4)).has(t.d)) add('fer'); }
+    let cx=0,soc=0,cap=0,v7=0,d11=0; const ln=[];
+    for(let k=t.l0;k<t.l0+t.ln;k++){ const a=G.la[k], v=G.lv[k], c2=a.slice(0,2);
+      if(c2==='11'){ cx=Math.max(cx,Math.abs(v)); if(v>0) d11+=v; } if(c2==='26'||a.startsWith('278')) soc=Math.max(soc,Math.abs(v)); if(a[0]==='5') cap=Math.max(cap,Math.abs(v)); if((c2==='71'||c2==='72')&&v<0) v7-=v;
+      if(ln.length<14) ln.push([a,r2(v)]); }
+    if(cx>=3000) add('cx'); else if(cx>=1000) add('cx1'); if(soc>=2500) add('soc'); if(cap>=1000&&t.p<=12) add('cap'); if(v7>0&&d11>=1000) add('vcx');
+    if(T>=1000&&Math.abs(Math.round(T*100)%50000)===0) add('red'); if(!t.desc||t.desc.trim().length<4||GEN.test(t.desc)) add('desc');
+    if(t.sys&&t.p>=1&&t.p<=12){ const fim=Date.UTC(+Y.ano,t.p,0), ds=Date.parse(t.sys.slice(0,10)+'T00:00:00Z'); if(!isNaN(ds)&&(ds-fim)/864e5>60) add('tarde'); }
+    if(t.p>12&&T>=5000) add('fecho'); if(T>=Math.max(10000,20*med,1.5*p99)) add('alto');
+    if(T>=100){ const L=km.get(key(t,true)); if(L&&L.some(j=>j!==i&&Math.abs(Date.parse(G.tx[j].d||'')-Date.parse(t.d||''))<=45*864e5)) add('anul'); }
+    for(const c of sg) cnt[c]=(cnt[c]||0)+1;
+    if(sc>=3) out.push({id:t.id||'',d:t.d||'',p:t.p,sys:(t.sys||'').slice(0,10),desc:t.desc||'',jr:J,doc:t.doc||'',src:t.src||'',tot:r2(T),sc,sg,ln}); }
+  out.sort((a,b)=>b.sc-a.sc||b.tot-a.tot);
+  return {v:1,nTx:N,n:out.length,cnt,top:out.slice(0,150),em:new Date().toISOString()}; }
+const _glBuild132=glBuild; glBuild=function(R){ const Y=_glBuild132.apply(this,arguments); try{ Y.risco=glRisco(R,Y); }catch(e){ console.error(e); } return Y; };
+const _glPack132=glPack; glPack=function(Y){ const str=_glPack132.apply(this,arguments); if(!Y||!Y.risco) return str; try{ const o=JSON.parse(str); o.risco=Y.risco; return JSON.stringify(o); }catch(e){ return str; } };
+const _glUnpack132=glUnpack; glUnpack=function(meta,str){ const Y=_glUnpack132.apply(this,arguments); try{ if(str&&str.indexOf('"risco":')>=0){ const o=JSON.parse(str); if(o.risco) Y.risco=o.risco; } }catch(e){} return Y; };
+
+/* ---------- Separador «Lançamentos a rever» ---------- */
+{ const i=GL_TABS.findIndex(t=>t[0]==='auditoria'); GL_TABS.splice(i<0?GL_TABS.length:i+1,0,['lanc','Lançamentos a rever'],['anom','Anomalias mês a mês']); }
+function glTabLanc(el,ctx){ const {Y,U}=ctx; const R=Y.risco;
+  if(!R){ el.innerHTML=`<div class="card hero-empty" style="min-height:34vh"><div>${ico('search')}<h2>Lançamentos a rever</h2><p>Cada lançamento do SAF-T recebe pontos de risco (numerário, sócios, capital próprio, fins de semana e feriados, valores redondos, descrições genéricas, estornos…) e o programa mostra os que deve rever primeiro.</p><p class="hint">Esta análise é feita no momento do carregamento. Este exercício foi carregado numa versão anterior: <b>volte a carregar o SAF-T de contabilidade de ${esc(Y.ano)}</b> uma vez.</p><button class="btn pri" onclick="go('impctb')">${ico('upload')} Importar SAF-T de contabilidade</button></div></div>`; return; }
+  const F=S.lancF||(S.lancF={sg:''}); const inP=x=>x.p>=U.from&&(x.p<=U.to||(U.to>=12&&x.p>12));
+  const base=R.top.filter(inP); const L=F.sg?base.filter(x=>x.sg.includes(F.sg)):base; const cP={}; for(const x of base) for(const c of x.sg) cP[c]=(cP[c]||0)+1;
+  const tot=r2(L.reduce((a,x)=>a+x.tot,0));
+  el.innerHTML=`<div class="lx-hero"><div class="lx-n">${n0(base.length)}</div><div style="flex:1"><div class="lx-t">lançamentos a rever em ${esc(glPerLabel(U,Y))}</div><div class="lx-s">De ${n0(R.nTx)} lançamentos analisados, ${n0(R.n)} somam 3 ou mais pontos de risco no exercício (são guardados os 150 mais relevantes). Comece pelos de mais pontos: são os que uma inspeção também veria primeiro.</div></div><button class="btn sm" id="lxXl">${ico('down')} Excel</button></div>
+   <div class="lx-chips"><span class="lx-chip ${!F.sg?'on':''}" data-lxf="">Todos<b>${n0(base.length)}</b></span>${Object.keys(RS_LBL).filter(c=>cP[c]).sort((a,b)=>cP[b]-cP[a]).map(c=>`<span class="lx-chip ${F.sg===c?'on':''}" data-lxf="${c}" title="${esc(RS_LBL[c][1])}">${esc(RS_LBL[c][0])}<b>${n0(cP[c])}</b></span>`).join('')}</div>
+   ${F.sg?`<p class="hint" style="margin:-4px 0 10px">${ico('eye')} ${esc(RS_LBL[F.sg][1])}</p>`:''}
+   <div class="card" style="padding:0"><div class="tbl-wrap" style="max-height:62vh"><table class="t"><thead><tr><th>Pontos</th><th>Data</th><th>Diário · n.º</th><th>Descrição</th><th class="num">Valor</th><th>Porquê</th></tr></thead><tbody>
+   ${L.length?L.map((x,i)=>`<tr class="lx-row" data-lx="${i}"><td><span class="lx-sc ${x.sc>=7?'s7':x.sc>=5?'s5':'s3'}">${x.sc}</span></td><td class="mono" style="white-space:nowrap">${esc(dtPT(x.d))}<div class="hint">${x.p>12?'fim de ano':GL_MES[x.p-1]||''}</div></td><td>${esc(x.jr||'—')}<div class="hint mono">${esc(x.doc||x.id)}</div></td><td>${esc(x.desc||'(sem descrição)')}</td><td class="num"><b>${eur(x.tot)}</b></td><td>${x.sg.map(c=>`<span class="lx-tag">${esc(RS_LBL[c][0])}</span>`).join('')}</td></tr>`).join(''):`<tr><td colspan="6" class="hint" style="padding:18px">Sem lançamentos a rever neste período${F.sg?' com este sinal':''}.</td></tr>`}</tbody></table></div></div>
+   <p class="hint" style="margin-top:8px">Clique num lançamento para ver as linhas. Total da lista: ${eur(tot)}. Pontos: numerário ≥ 3 000 € vale 3; sócios, capital próprio, fins de semana, feriados e valores redondos de 5 000 € vale 2; os restantes 1.</p>`;
+  $$('[data-lxf]',el).forEach(c=>c.onclick=()=>{ F.sg=c.dataset.lxf; glTabLanc(el,ctx); });
+  $$('[data-lx]',el).forEach(tr=>tr.onclick=()=>{ const nx=tr.nextElementSibling; if(nx&&nx.classList.contains('lx-det')){ nx.remove(); return; } const x=L[+tr.dataset.lx];
+    tr.insertAdjacentHTML('afterend',`<tr class="lx-det"><td></td><td colspan="5"><table class="t" style="margin:0"><thead><tr><th>Conta</th><th>Descrição</th><th class="num">Débito</th><th class="num">Crédito</th></tr></thead><tbody>${x.ln.map(([a,v])=>`<tr><td class="mono">${esc(a)}</td><td>${esc(glDesc(Y,a))}</td><td class="num">${v>0?n2(v):''}</td><td class="num">${v<0?n2(-v):''}</td></tr>`).join('')}</tbody></table>
+      <div class="hint" style="margin-top:6px">${x.sys?`Introduzido em ${esc(dtPT(x.sys))}`:''}${x.src?` · por ${esc(x.src)}`:''}${x.id?` · ID ${esc(x.id)}`:''}</div><div style="margin-top:6px">${x.sg.map(c=>`<div class="hint">• <b>${esc(RS_LBL[c][0])}:</b> ${esc(RS_LBL[c][1])}</div>`).join('')}</div></td></tr>`); });
+  $('#lxXl',el).onclick=()=>glXlsx(`Lancamentos_a_rever_${glSafe(Y.empresa)}_${Y.ano}.xlsx`,'Lançamentos a rever',[`Lançamentos a rever — ${Y.empresa} (NIF ${Y.nif}) — ${glPerLabel(U,Y)}`,'Gerado pelo AuditNux a partir do SAF-T de contabilidade.'],['Pontos','Data','Período','Diário','N.º documento','Descrição','Valor','Sinais','Introduzido em','Utilizador'],L.map(x=>[x.sc,x.d,x.p,x.jr,x.doc||x.id,x.desc,x.tot,x.sg.map(c=>RS_LBL[c][0]).join('; '),x.sys,x.src]),[8,11,8,22,16,40,14,50,13,14]); }
+
+/* ---------- Separador «Anomalias mês a mês» ---------- */
+const AN_FORA=['61','64','65','66','67','68','73','76','77','78','81'];
+const anMed=a=>{ const b=a.filter(x=>isFinite(x)).sort((x,y)=>x-y); if(!b.length) return 0; const m=Math.floor(b.length/2); return b.length%2?b[m]:(b[m-1]+b[m])/2; };
+function glAnomalias(Y,Yp,to){ const out=[], V={}; let totG=0,totR=0;
+  for(const id in Y.acc){ if(!(id[0]==='6'||id[0]==='7')||AN_FORA.some(p=>id.startsWith(p))) continue; const x=Y.acc[id], sg=id[0]==='6'?1:-1; const v=[]; for(let p=1;p<=to;p++){ const m=x.m[p]; v.push(m?r2(sg*(m[0]-m[1])):0); } V[id]=v; const t=v.reduce((a,b)=>a+b,0); if(id[0]==='6') totG+=t; else totR+=t; }
+  for(const id in V){ const v=V[id]; const nzI=v.map((x,i)=>Math.abs(x)>0.005?i:-1).filter(i=>i>=0); if(!nzI.length) continue; const lim=Math.max(500,Math.abs(id[0]==='6'?totG:totR)*0.005); const medAll=anMed(nzI.map(i=>Math.abs(v[i])));
+    if(to>=4&&nzI.length>=Math.max(3,Math.ceil(to*0.75))&&medAll>=100) for(let p=1;p<=to;p++){ if(Math.abs(v[p-1])>0.005) continue; if(nzI.some(i=>i<p-1)&&(p===to||nzI.some(i=>i>p-1))) out.push({id,p,t:'falta',v:0,h:r2(medAll),dif:r2(-medAll)}); }
+    if(nzI.length>=3) for(const i of nzI){ const x=v[i]; const oth=nzI.filter(j=>j!==i).map(j=>Math.abs(v[j])); if(oth.length<2) continue; const md=anMed(oth); if(x>0&&x>3*md&&x-md>=lim){ let yy=null; const a=Yp&&Yp.acc[id]; if(a&&a.m[i+1]) yy=r2((id[0]==='6'?1:-1)*(a.m[i+1][0]-a.m[i+1][1])); out.push({id,p:i+1,t:'pico',v:x,h:r2(md),dif:r2(x-md),yy}); } }
+    for(const i of nzI){ const x=v[i]; if(x<-Math.max(100,lim*0.2)) out.push({id,p:i+1,t:'neg',v:x,h:r2(medAll),dif:x}); } }
+  out.sort((a,b)=>Math.abs(b.dif)-Math.abs(a.dif)); return {out,V}; }
+const AN_LBL={falta:['Sem o lançamento habitual','Conta com movimento quase todos os meses, mas sem nada neste mês: falta a fatura ou o processamento?'],pico:['Pico','Valor muito acima do habitual da própria conta: confirmar se é um gasto ou rendimento extraordinário, um erro de conta ou um lançamento em duplicado.'],neg:['Valor negativo','Gasto com saldo credor (ou rendimento devedor) no mês: estorno, nota de crédito ou erro de lançamento.']};
+function anSpark(v,hl){ const mx=Math.max(1,...v.map(Math.abs)); return `<span class="lx-spark">${v.map((x,i)=>Math.abs(x)<0.005?`<i class="zr${i===hl?' hl':''}"></i>`:`<i class="${i===hl?'hl':''}" style="height:${Math.max(3,Math.round(Math.abs(x)/mx*22))}px"></i>`).join('')}</span>`; }
+function glTabAnom(el,ctx){ const {Y,Yp,U}=ctx; const to=Math.min(U.to,12); const A=glAnomalias(Y,Yp,to); const F=S.anF||(S.anF={t:''});
+  const L=A.out.filter(x=>x.p>=U.from&&(!F.t||x.t===F.t)); const c={falta:0,pico:0,neg:0}; for(const x of A.out) if(x.p>=U.from) c[x.t]++;
+  el.innerHTML=`<div class="lx-hero"><div class="lx-n">${n0(c.falta+c.pico+c.neg)}</div><div style="flex:1"><div class="lx-t">anomalias nas contas de gastos e rendimentos · ${esc(glPerLabel(U,Y))}</div><div class="lx-s">Cada conta é comparada com ela própria ao longo do ano${Yp?` e com o mesmo mês de ${esc(Yp.ano)}`:''}: lançamentos habituais em falta, picos e valores negativos. Ficam de fora o CMVMC, depreciações, imparidades e provisões (lançados normalmente no fim do ano).</div></div><button class="btn sm gold" id="anPed">${ico('file')} Levar para «O que pedir ao cliente»</button></div>
+   <div class="lx-chips"><span class="lx-chip ${!F.t?'on':''}" data-anf="">Todas<b>${n0(c.falta+c.pico+c.neg)}</b></span>${Object.keys(AN_LBL).map(k=>`<span class="lx-chip ${F.t===k?'on':''}" data-anf="${k}">${AN_LBL[k][0]}<b>${n0(c[k])}</b></span>`).join('')}</div>
+   ${F.t?`<p class="hint" style="margin:-4px 0 10px">${ico('eye')} ${AN_LBL[F.t][1]}</p>`:''}
+   <div class="card" style="padding:0"><div class="tbl-wrap" style="max-height:62vh"><table class="t"><thead><tr><th>Conta</th><th>Mês</th><th>Tipo</th><th class="num">Valor no mês</th><th class="num">Habitual</th>${Yp?`<th class="num">Mesmo mês ${esc(Yp.ano)}</th>`:''}<th>Ano (jan → ${esc(GL_MES[to-1].slice(0,3).toLowerCase())})</th></tr></thead><tbody>
+   ${L.length?L.slice(0,300).map(x=>`<tr><td><b class="mono">${esc(x.id)}</b> ${esc(glDesc(Y,x.id))}</td><td>${GL_MES[x.p-1]}</td><td><span class="lx-tag">${AN_LBL[x.t][0]}</span></td><td class="num"><b>${x.t==='falta'?'—':n2(x.v)}</b></td><td class="num">${n2(x.h)}</td>${Yp?`<td class="num">${x.yy!=null?n2(x.yy):''}</td>`:''}<td>${anSpark(A.V[x.id],x.p-1)}</td></tr>`).join(''):`<tr><td colspan="7" class="hint" style="padding:18px">Sem anomalias neste período.</td></tr>`}</tbody></table></div></div>`;
+  $$('[data-anf]',el).forEach(b=>b.onclick=()=>{ F.t=b.dataset.anf; glTabAnom(el,ctx); });
+  $('#anPed',el).onclick=()=>pedirModal(Y,Yp,U.to,null); }
+
+/* ---------- O que pedir ao cliente ---------- */
+function pedirItens(Y,Yp,to,ap){ to=Math.min(+to||Y.maxP||12,12); const fim=lastDay(Y.ano+'-'+String(to).padStart(2,'0')), fimPT=dtPT(fim); const it=[]; const add=(g,t,on=true)=>it.push({g,t,on});
+  const sal=id=>glSaldoAte(Y.acc[id],to,to>=12); const mov=(id,lado)=>{ const m=Y.acc[id].m; let s=0; for(const p in m){ const pp=+p; if(pp>=1&&pp<=to) s+=lado==='D'?m[p][0]:m[p][1]; } return r2(s); };
+  const ids=Object.keys(Y.acc).sort(), dsc=id=>Y.acc[id].d||id;
+  for(const id of ids.filter(i=>i.startsWith('12'))){ const s=sal(id); const temMov=mov(id,'D')+mov(id,'C')>0; if(!temMov&&Math.abs(s)<0.005) continue; add('Bancos',`Extrato bancário de ${dsc(id)} (conta ${id}) de janeiro a ${fimPT}${s<0?` — a contabilidade tem saldo credor de ${eur(-s)}: confirmar se é descoberto ou conta caucionada`:''}.`); }
+  const cx=ids.filter(i=>i.startsWith('11')).reduce((a,i)=>a+sal(i),0); if(cx>2500) add('Caixa',`Contagem física da caixa a ${fimPT} (saldo na contabilidade: ${eur(cx)}).`); else if(cx<-0.005) add('Caixa',`A caixa tem saldo credor de ${eur(-cx)} a ${fimPT}: documentos de entradas de caixa em falta?`);
+  const inv=ids.some(i=>/^3[2-6]/.test(i)&&Math.abs(sal(i))>0.005)||ids.some(i=>i.startsWith('31')&&mov(i,'D')>0); const cevc=ids.some(i=>/^61[12]/.test(i)&&mov(i,'D')>0);
+  if(inv&&(!cevc||to<12)&&!(ap&&+ap.existencias.aFinais)) add('Inventários',`Inventário físico valorizado (mercadorias, matérias-primas e produtos) a ${fimPT}.`);
+  for(const id of ids.filter(i=>/^4[2-5]/.test(i)&&!/^4[2-5]\d?8/.test(i))){ const d=mov(id,'D'); if(d>=1000) add('Investimentos',`Faturas e contratos do investimento em ${dsc(id)} (conta ${id}): ${eur(d)} em ${Y.ano}${/viatur|autom|ligeir/i.test(dsc(id))?' — e o documento único (DUA) da viatura':''}.`); }
+  for(const id of ids.filter(i=>i.startsWith('25'))){ const c=mov(id,'C'); if(c>=5000) add('Financiamentos',`Contrato e plano de amortização de ${dsc(id)} (conta ${id}): ${eur(c)} recebidos em ${Y.ano}.`); }
+  for(const id of ids.filter(i=>i.startsWith('26')||i.startsWith('278'))){ const c=mov(id,'C'); if(c>=2500) add('Sócios e outros credores',`Comprovativo da origem dos fundos e contrato (suprimentos/empréstimo) de ${dsc(id)} (conta ${id}): ${eur(c)} creditados em ${Y.ano}.`); }
+  const cliC=ids.filter(i=>i.startsWith('21')&&!i.startsWith('219')&&sal(i)<-500), forD=ids.filter(i=>i.startsWith('22')&&!/^22[89]/.test(i)&&sal(i)>500);
+  if(cliC.length) add('Clientes e fornecedores',`Confirmar ${cliC.length} cliente(s) com saldo credor (adiantamentos ou recebimentos sem fatura): ${cliC.slice(0,6).map(dsc).join(', ')}${cliC.length>6?'…':''}.`);
+  if(forD.length) add('Clientes e fornecedores',`Confirmar ${forD.length} fornecedor(es) com saldo devedor (adiantamentos, pagamentos em duplicado ou faturas em falta): ${forD.slice(0,6).map(dsc).join(', ')}${forD.length>6?'…':''}.`);
+  const has=re=>ids.some(i=>i[0]==='6'&&re.test(dsc(i))&&mov(i,'D')>0);
+  if(has(/viatur|combust|gas[oó]leo|gasolina|renting/i)) add('Tributações autónomas','Documento único (DUA) e fatura de aquisição de cada viatura ligeira (o custo de aquisição define a taxa de tributação autónoma).');
+  if(has(/ajudas?\s+de\s+custo|quil[oó]metr|\bkms?\b/i)) add('Tributações autónomas','Mapas de ajudas de custo e de quilómetros (pessoa, datas, local, motivo da deslocação).');
+  if(has(/representa[cç]/i)) add('Tributações autónomas','Despesas de representação: identificação dos participantes e do motivo de cada despesa.');
+  if(has(/donativ|mecenato/i)) add('Correções fiscais','Declarações dos donativos emitidas pelas entidades beneficiárias (art. 66.º do EBF).');
+  if(has(/multa|coima|penalid/i)) add('Correções fiscais','Notificações das coimas e multas pagas (para a correção no quadro 07).');
+  if(ap){ const F=apFlags(ap.accounts); if(!F.amAp&&!(+ap.existencias.amort)&&ids.some(i=>/^4[34]/.test(i))) add('Fecho',`Mapa de depreciações e amortizações do exercício (ou confirmação das taxas e aquisições) a ${fimPT}.`); }
+  try{ const A=glAnomalias(Y,Yp,to).out.filter(x=>x.t==='falta').slice(0,10); for(const x of A) add('Documentos em falta',`Documento de ${dsc(x.id)} de ${GL_MES[x.p-1].toLowerCase()} (lançamento que costuma existir todos os meses, habitualmente cerca de ${eur(x.h)}).`); }catch(e){}
+  const mesSeg=to<12?GL_MES[to].toLowerCase():null; if(mesSeg) add('Documentos em falta',`Todos os documentos a partir de ${mesSeg} (faturas de compras e despesas, extratos, contratos novos) que ainda não tenham sido entregues.`);
+  return {it,fim,fimPT}; }
+function pedirModal(Y,Yp,to,ap){ const P=pedirItens(Y,Yp,to,ap); const f=(S.EMP||{})[Y.nif]||{}; const prazo=new Date(Date.now()+10*864e5).toISOString().slice(0,10);
+  const grupos=[...new Set(P.it.map(x=>x.g))];
+  modal(`${ico('file')} O que pedir ao cliente — ${esc(Y.empresa)}`,`<p class="hint" style="margin-top:0">Lista feita a partir da contabilidade até ${esc(P.fimPT)}. Desmarque o que não se aplica, acrescente o que quiser e envie por email ou em PDF.</p>
+    <div class="row" style="gap:10px;margin:6px 0 4px"><label class="fld" style="flex:1">Para (email do cliente)<input class="inp" id="pdMail" type="email" value="${esc(f.email||'')}" placeholder="email@cliente.pt"></label><label class="fld">Entregar até<input class="inp" id="pdPz" type="date" value="${prazo}"></label></div>
+    ${P.it.length?grupos.map(g=>`<div class="lx-grp">${esc(g)}</div>${P.it.map((x,i)=>x.g===g?`<label class="lx-it"><input type="checkbox" data-pd="${i}" ${x.on?'checked':''}><span>${esc(x.t)}</span></label>`:'').join('')}`).join(''):'<p class="hint">Não foram encontrados pedidos automáticos para este período.</p>'}
+    <div class="lx-grp">Outros pedidos</div><textarea class="inp" id="pdOut" rows="3" placeholder="Um pedido por linha"></textarea>`,
+    `<button class="btn" onclick="closeModal()">Fechar</button><button class="btn" id="pdCp">${ico('file')} Copiar texto</button><button class="btn" id="pdEm">${ico('out')} Abrir no email</button><button class="btn gold" id="pdPdf">${ico('pdf')} PDF</button>`);
+  const texto=()=>{ const sel=P.it.filter((x,i)=>$(`[data-pd="${i}"]`).checked); const out=$('#pdOut').value.split('\n').map(s=>s.trim()).filter(Boolean).map(t=>({g:'Outros pedidos',t}));
+    const L=[...sel,...out]; const pz=$('#pdPz').value; const gs=[...new Set(L.map(x=>x.g))];
+    return {L,gs,pz,txt:`Exmos. Senhores,\n\nPara podermos concluir a contabilidade de ${Y.empresa} até ${P.fimPT}, agradecemos o envio dos seguintes elementos${pz?` até ${dtPT(pz)}`:''}:\n\n`+gs.map(g=>g.toUpperCase()+'\n'+L.filter(x=>x.g===g).map(x=>'• '+x.t).join('\n')).join('\n\n')+`\n\nCom os melhores cumprimentos,\n${CFG.responsavel||''}${CFG.titulo?'\n'+CFG.titulo:''}${CFG.gabinete?'\n'+CFG.gabinete:''}`}; };
+  $('#pdCp').onclick=async()=>{ try{ await navigator.clipboard.writeText(texto().txt); toast(`${ico('check')} Texto copiado — cole no email ou na mensagem`,'ok'); }catch(e){ toast('Não foi possível copiar automaticamente.','err'); } };
+  $('#pdEm').onclick=async()=>{ const T_=texto(); const sub=`Elementos em falta — ${Y.empresa} — ${P.fimPT}`; let body=T_.txt; if(body.length>1700){ try{ await navigator.clipboard.writeText(body); }catch(e){} body='(A lista completa foi copiada: cole aqui com Ctrl+V.)'; }
+    location.href=`mailto:${encodeURIComponent($('#pdMail').value.trim())}?subject=${encodeURIComponent(sub)}&body=${encodeURIComponent(body)}`; };
+  $('#pdPdf').onclick=()=>{ const T_=texto(); if(!T_.L.length) return toast('Nenhum pedido selecionado.','err'); const doc=pdfNew('Pedido de elementos'); if(!doc) return; const W=doc.internal.pageSize.getWidth(); let y=28;
+    doc.setFont('helvetica','bold'); doc.setFontSize(16); doc.setTextColor(...PC.ink); doc.text(T('Pedido de elementos'),12,y); y+=7; doc.setFontSize(10.5); doc.text(T(`${Y.empresa} · NIF ${Y.nif} · contabilidade até ${P.fimPT}`),12,y); y+=5;
+    doc.setFillColor(...PC.gold); doc.rect(12,y,W-24,0.8,'F'); y+=8;
+    y=pdfP(doc,y,`Para podermos concluir a contabilidade até ${P.fimPT}, agradecemos o envio dos seguintes elementos${T_.pz?` até ${dtPT(T_.pz)}`:''}:`,10.5,PC.ink); y+=2;
+    for(const g of T_.gs){ if(y>255){ doc.addPage(); y=28; } doc.setFontSize(10.5); doc.setTextColor(...PC.gold); doc.text(T(g.toUpperCase()),12,y); y+=5.5; doc.setTextColor(...PC.ink);
+      for(const x of T_.L.filter(z=>z.g===g)){ const ls=doc.splitTextToSize(T(x.t),W-34); if(y+ls.length*4.6>270){ doc.addPage(); y=28; } doc.setDrawColor(...PC.ink); doc.setLineWidth(0.35); doc.rect(13,y-3.3,3.6,3.6); doc.setFontSize(10); doc.text(ls,20,y); y+=ls.length*4.6+2.4; } y+=2; }
+    y+=6; if(y>250){ doc.addPage(); y=30; } doc.setFontSize(10); doc.text(T('Com os melhores cumprimentos,'),12,y); y+=12; doc.setDrawColor(...PC.ink); doc.line(12,y,92,y); doc.text(T(CFG.responsavel||''),12,y+5); doc.setFontSize(9); doc.text(T(CFG.titulo||'Contabilista Certificado'),12,y+9.5);
+    pdfFrame(doc,`${Y.empresa}  ·  NIF ${Y.nif}  ·  pedido de elementos`); doc.save(`Pedido_elementos_${glSafe(Y.empresa)}_${P.fim}.pdf`); }; }
+
+/* ---------- Botões: Contabilidade e Demonstrações & IRC ---------- */
+const _renGl132=RENDER.contabilidade; RENDER.contabilidade=async function(){ const r=await _renGl132.apply(this,arguments);
+  try{ const U=S.glU, b=$('#glApT'); if(!b||$('#glPed')) return r; b.insertAdjacentHTML('afterend',`<button class="btn sm gold" id="glPed" title="Lista do que falta pedir ao cliente, para email ou PDF">${ico('file')} O que pedir ao cliente</button><button class="btn sm" id="glCirc" title="Cartas de confirmação de saldos a clientes e fornecedores">${ico('out')} Circularização</button>`);
+    const ld=async()=>{ const Y=await glLoad(U.nif+'_'+U.ano); const Yp=await glLoad(U.nif+'_'+(+U.ano-1)); return {Y,Yp:Yp&&!Yp.ies?Yp:null}; };
+    $('#glPed').onclick=async()=>{ const {Y,Yp}=await ld(); if(Y) pedirModal(Y,Yp,U.to||Y.maxP,null); };
+    $('#glCirc').onclick=()=>{ U.tab='antig'; RENDER.contabilidade().then(()=>setTimeout(()=>{ const c=$('#agCart'); if(c) c.click(); },300)); }; }
+  catch(e){ console.error(e); } return r; };
+const _renAp132=RENDER.apuramento; RENDER.apuramento=async function(){ const r=await _renAp132.apply(this,arguments);
+  try{ const ap=S.ap, bar=$('#v-apuramento .pbar'); if(!bar||$('#apPed',bar)||!(ap.src&&ap.src.kind==='saft')) return r; const sv=$('#apSv',bar); if(!sv) return r;
+    sv.insertAdjacentHTML('beforebegin',`<button class="btn sm gold" id="apPed" title="Lista do que falta pedir ao cliente">${ico('file')} Pedir ao cliente</button>`);
+    $('#apPed',bar).onclick=async()=>{ const Y=await glLoad(ap.src.nif+'_'+ap.src.ano); const Yp=await glLoad(ap.src.nif+'_'+(+ap.src.ano-1)); if(Y) pedirModal(Y,Yp&&!Yp.ies?Yp:null,+ap.src.to||Y.maxP,ap); }; }
+  catch(e){ console.error(e); } return r; };
 </script>
 </body>
 </html>
