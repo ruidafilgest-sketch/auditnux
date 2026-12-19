@@ -766,7 +766,7 @@ const FIREBASE_CONFIG = {
   messagingSenderId: "11672772536",
   appId: "1:11672772536:web:a31cbf0dc84dc75cfe794d"
 };
-const APP_VERSION='1.34.1';
+const APP_VERSION='1.34.3';
 /* Conta do gabinete (administradora da plataforma). Tem de ser igual ao email nas regras do Firestore. */
 const ADMIN_EMAIL = 'dafilgest.sistemas@gmail.com';
 const PRESET_ADMIN = { gabinete:'Dafilgest — Gabinete de Contabilidade, Unipessoal, Lda.', responsavel:'Rui Gonçalves', titulo:'Contabilista Certificado — Inscrito na OCC 46003', operadores:['Rui','Beatriz','Filipa'] };
@@ -3885,7 +3885,7 @@ function apTabDem(el){ const {ap,r,D,Bl,D2,B2,dc}=apAll(); const yr=apDataPT(ap.
        ${D2?`<p class="hint">${ap.comp.modo==='duodecimos'?`Coluna ${yr2}: exercício ${+ap.ano-1} completo (já com o CMVMC apurado) × ${+String(ap.data).slice(5,7)}/12 — o mesmo período de ${+ap.ano-1} não tinha o CMVMC apurado e não seria comparável.`:`Coluna ${yr2}: mesmo período do ano anterior, sem ajustamentos manuais (imposto = o contabilizado na 812).`}</p>`:''}</div>
      <div class="card"><h3>${ico('scale')} Balanço <span class="r">${Bl.ok?'<span class="badge b-ok">Ativo = Capital próprio + Passivo</span>':'<span class="badge b-crit">Não fecha</span>'}</span></h3>${apStmt(AP_BAL,Bl.v,B2,yr,yb2,{hideZero:true,note:nB})}
        ${Bl.notas.length||Math.abs(Bl.v.ajp)>=0.005?`<div class="hint" style="margin-top:8px">${Bl.notas.map(n=>'• '+esc(n)).join('<br>')}${Math.abs(Bl.v.ajp)>=0.005?`<br><b class="st-warn">• Ajustamentos de encerramento pendentes: ${eur(Bl.v.ajp)}.</b> Diferença entre os valores indicados nos passos 2 a 6 e os saldos do balancete (ex.: existência inicial ou compras alteradas à mão). Fica no capital próprio para o balanço fechar; deve ser regularizada no encerramento.`:''}</div>`:''}
-       <p class="hint" style="margin-top:6px">Financiamentos obtidos (25) apresentados no passivo não corrente — segregar a parte corrente quando aplicável.</p></div></div>
+       <p class="hint" style="margin-top:6px">Financiamentos obtidos (25): a parte a pagar nos próximos 12 meses está no passivo corrente, calculada pelo histórico de amortizações (quadro «Financiamentos obtidos — parte corrente», mais abaixo).</p></div></div>
    ${apCompHtml(ap,r,Bl)}${apNext('irc','Ver imposto')}`; }
 function apCompHtml(ap,r,Bl){ const c=ap.comp; if(!c.resumo2) return ''; const R2=c.resumo2; const mes=+String(ap.data||'').slice(5,7)||12; const fator=c.modo==='duodecimos'?mes/12:1;
   const L=(l,a,b0,esc_,f)=>{ const b=esc_?b0*fator:b0; const d=b!==0?(a-b)/Math.abs(b):null; return `<tr><td>${l}</td><td class="num">${f(a)}</td><td class="num muted">${f(b)}</td><td class="num">${d===null?'':`<span class="${d>=0?'st-ok':'st-crit'}">${d>=0?'▲':'▼'} ${apPct(Math.abs(d))}</span>`}</td></tr>`; };
@@ -7580,7 +7580,8 @@ RENDER.inicio=async function(){ const el=$('#v-inicio'); if(!el) return; if(!el.
    ========================================================================= */
 (function(){ const L=AP_BAL.find(x=>x[0]==='fin'); if(L) L[1]='Financiamentos obtidos (não corrente)'; const C=AP_BAL.find(x=>x[0]==='finc'); if(C) C[1]='Financiamentos obtidos (corrente)'; })();
 const FIN_CURTO=/curto\s*prazo|\bc\/?p\b|conta\s+corrente|caucion|descobert|factoring|confirming|livran[cç]a|cart[aã]o\s+de\s+cr[eé]dito/i;
-function finCorrDe(ap,a){ const v=-a.saldo; if(v<=0) return 0; const m=ap&&ap.finCorr; if(m&&m[a.conta]!=null&&m[a.conta]!=='') return Math.max(0,Math.min(v,+m[a.conta]||0)); return FIN_CURTO.test(a.desc||'')?v:0; }
+function finCorrDe(ap,a){ const v=-a.saldo; if(v<=0) return 0; const m=ap&&ap.finCorr; if(m&&m[a.conta]!=null&&m[a.conta]!=='') return Math.max(0,Math.min(v,+m[a.conta]||0)); if(FIN_CURTO.test(a.desc||'')) return v; const e=ap&&ap.finAuto&&ap.finAuto[a.conta]; return e?Math.max(0,Math.min(v,+e.v||0)):0; }
+function finOrigem(ap,a){ const m=ap&&ap.finCorr; if(m&&m[a.conta]!=null&&m[a.conta]!=='') return 'indicado por si'; if(FIN_CURTO.test(a.desc||'')) return 'curto prazo (pelo nome da conta): tudo corrente'; const e=ap&&ap.finAuto&&ap.finAuto[a.conta]; if(e&&e.v>0) return `automático: capital amortizado nos últimos 12 meses (${e.n} mês(es) com amortização${e.anual?', anualizado':''})`; return 'automático: sem amortizações nos últimos 12 meses — fica não corrente'; }
 const _apCalc134=apCalc; apCalc=function(ap){ const r=_apCalc134.apply(this,arguments); try{ Object.defineProperty(r,'_ap',{value:ap,enumerable:false,configurable:true}); }catch(e){} return r; };
 const _apBal134=apBalanco; apBalanco=function(A,r){ const R=_apBal134.apply(this,arguments); try{ const ap=r&&r._ap; let mov=0; const det=[];
     for(const a of A){ if(!a.conta.startsWith('25')||a.saldo>=0) continue; const c=r2(finCorrDe(ap,a)); if(c>0.004){ mov+=c; det.push({conta:a.conta,desc:a.desc,c}); } }
@@ -7590,9 +7591,9 @@ const _apBal134=apBalanco; apBalanco=function(A,r){ const R=_apBal134.apply(this
 const _apTabDem134=apTabDem; apTabDem=function(el){ _apTabDem134.apply(this,arguments); const ap=S.ap;
   try{ const L=ap.accounts.filter(a=>a.conta.startsWith('25')&&a.saldo<-0.005); if(!L.length||$('#finCard',el)) return; ap.finCorr=ap.finCorr||{};
     const card=`<div class="card" id="finCard" style="margin-top:16px"><h3>${ico('scale')} Financiamentos obtidos — parte corrente <span class="r"><span class="badge b-info">balanço SNC</span></span></h3>
-     <p class="hint">O balancete não diz o prazo dos empréstimos. Indique, por conta, o capital a pagar nos <b>próximos 12 meses</b> (vai para o passivo corrente); o resto fica no passivo não corrente. Sem indicação, só as contas de curto prazo (conta corrente caucionada, descobertos, factoring, livranças…) são consideradas correntes.</p>
-     <div class="tbl-wrap"><table class="t"><thead><tr><th>Conta</th><th>Descrição</th><th class="num">Saldo em dívida</th><th class="num">A pagar em 12 meses</th><th class="num">Não corrente</th></tr></thead><tbody>${L.map(a=>{ const c=finCorrDe(ap,a); const man=ap.finCorr[a.conta]!=null&&ap.finCorr[a.conta]!==''; return `<tr><td class="mono">${esc(a.conta)}</td><td>${esc(a.desc)}</td><td class="num">${n2(-a.saldo)}</td><td class="num"><input class="inp mono" data-fc="${esc(a.conta)}" value="${man?String(ap.finCorr[a.conta]).replace('.',','):''}" placeholder="${n2(c)}" style="max-width:140px;text-align:right"></td><td class="num">${n2(-a.saldo-c)}</td></tr>`; }).join('')}</tbody></table></div>
-     <p class="hint" style="margin-top:6px">Dica: o valor está no plano de amortização do banco (capital das prestações dos próximos 12 meses). Deixe em branco para usar a regra automática.</p></div>`;
+     <p class="hint">O programa calcula sozinho a parte corrente de cada empréstimo: <b>o capital amortizado nos últimos 12 meses</b> (lido do SAF-T deste ano e do anterior) é o que se prevê pagar nos próximos 12 meses; as contas de curto prazo (conta caucionada, descobertos, factoring, livranças…) ficam todas no corrente. Só precisa de escrever um valor se souber que o plano mudou (empréstimo novo, renegociação, carência).</p>
+     <div class="tbl-wrap"><table class="t"><thead><tr><th>Conta</th><th>Descrição</th><th class="num">Saldo em dívida</th><th class="num">A pagar em 12 meses</th><th class="num">Não corrente</th></tr></thead><tbody>${L.map(a=>{ const c=finCorrDe(ap,a); const man=ap.finCorr[a.conta]!=null&&ap.finCorr[a.conta]!==''; return `<tr><td class="mono">${esc(a.conta)}</td><td>${esc(a.desc)}<div class="hint">${esc(finOrigem(ap,a))}</div></td><td class="num">${n2(-a.saldo)}</td><td class="num"><input class="inp mono" data-fc="${esc(a.conta)}" value="${man?String(ap.finCorr[a.conta]).replace('.',','):''}" placeholder="${n2(c)}" style="max-width:140px;text-align:right"></td><td class="num">${n2(-a.saldo-c)}</td></tr>`; }).join('')}</tbody></table></div>
+     <p class="hint" style="margin-top:6px">Deixe em branco para usar o cálculo automático. Se escrever um valor (por exemplo, do plano de amortização do banco), é esse que conta.</p></div>`;
     el.insertAdjacentHTML('beforeend',card);
     $$('[data-fc]',el).forEach(i=>i.onchange=()=>{ const v=i.value.trim(); if(v==='') delete ap.finCorr[i.dataset.fc]; else ap.finCorr[i.dataset.fc]=ppcNum(v); apTabDem(el); }); }
   catch(e){ console.error(e); } };
@@ -7867,6 +7868,19 @@ function rcGeoHtml(X){ const {cA,cP,ap}=X; let h=''; const GA=geoDeCubos(cA), GP
   const GC=geoContab(X.ap.accounts); if(GC){ const tot=Object.values(GC).reduce((s,v)=>s+v,0)||1; h+=`<h3 class="st">Vendas e serviços por mercado (contabilidade)</h3><table><thead><tr><th>Mercado (subcontas 71 e 72)</th><th>${ap.ano}</th><th>Peso</th></tr></thead><tbody>${Object.entries(GC).sort((a,b)=>b[1]-a[1]).map(([k,v])=>`<tr><td>${k}</td><td>${rcE(v)}</td><td>${rcP(v/tot)}</td></tr>`).join('')}<tr class="t"><td>Total</td><td>${rcE(tot)}</td><td>100,0%</td></tr></tbody></table>`; }
   if(!GA.ok&&!GC) h+=`<h3 class="st">Volume de negócios por mercado</h3><p class="lead">Sem dados de mercado: os SAF-T de faturação deste ano foram carregados numa versão anterior (volte a carregá-los para ter as vendas por país e por zona) e as subcontas de vendas da contabilidade não distinguem mercado nacional, comunitário e extracomunitário.</p>`;
   return h; }
+
+/* 1.34.2 — a análise guardada mantém a parte corrente dos financiamentos indicada no passo 5 */
+const _apRestore1342=apRestore; apRestore=function(st){ const ap=_apRestore1342.apply(this,arguments); if(st&&st.finCorr&&typeof st.finCorr==='object') ap.finCorr=Object.assign({},st.finCorr); return ap; };
+
+/* 1.34.3 — parte corrente dos financiamentos calculada pelo histórico de amortizações do SAF-T */
+async function finAutoCalc(ap){ const src=ap&&ap.src; if(!src||src.kind!=='saft') return null; const k=src.nif+'_'+src.ano+'_'+src.to; if(ap.finAutoK===k&&ap.finAuto) return ap.finAuto;
+  let Y=null,Yp=null; try{ Y=await glLoad(src.nif+'_'+src.ano); }catch(e){} try{ const y=await glLoad(src.nif+'_'+(+src.ano-1)); if(y&&!y.ies) Yp=y; }catch(e){} if(!Y) return null; const to=Math.min(12,+src.to||Y.maxP||12); const out={};
+  for(const id in Y.acc){ if(!id.startsWith('25')) continue; let d=0,n=0; for(let p=1;p<=to;p++){ const m=Y.acc[id].m[p]; if(m&&m[0]>0.005){ d+=m[0]; n++; } } let anual=false;
+    if(to<12){ const a=Yp&&Yp.acc[id]; if(a){ for(let p=to+1;p<=12;p++){ const m=a.m[p]; if(m&&m[0]>0.005){ d+=m[0]; n++; } } } else if(to>0&&d>0){ d=d*12/to; anual=true; } }
+    out[id]={v:r2(d),n,anual}; }
+  ap.finAuto=out; ap.finAutoK=k; return out; }
+const _renAp1343=RENDER.apuramento; RENDER.apuramento=async function(){ try{ await finAutoCalc(S.ap); }catch(e){ console.error(e); } return _renAp1343.apply(this,arguments); };
+const _rcRel1343=rcRelatorio; rcRelatorio=async function(){ try{ await finAutoCalc(S.ap); }catch(e){} return _rcRel1343.apply(this,arguments); };
 </script>
 </body>
 </html>
