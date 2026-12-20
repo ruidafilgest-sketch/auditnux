@@ -766,7 +766,7 @@ const FIREBASE_CONFIG = {
   messagingSenderId: "11672772536",
   appId: "1:11672772536:web:a31cbf0dc84dc75cfe794d"
 };
-const APP_VERSION='1.34.3';
+const APP_VERSION='1.36.2';
 /* Conta do gabinete (administradora da plataforma). Tem de ser igual ao email nas regras do Firestore. */
 const ADMIN_EMAIL = 'dafilgest.sistemas@gmail.com';
 const PRESET_ADMIN = { gabinete:'Dafilgest — Gabinete de Contabilidade, Unipessoal, Lda.', responsavel:'Rui Gonçalves', titulo:'Contabilista Certificado — Inscrito na OCC 46003', operadores:['Rui','Beatriz','Filipa'] };
@@ -7783,6 +7783,7 @@ async function rcRelatorio(){ const ap=S.ap; if(!ap||!ap.accounts.length) return
   let audH=''; if(Y){ const RS=Y.risco; if(RS&&RS.top.length) audH+=`<h3 class="st">Lançamentos a rever (${n0(RS.n)} no exercício)</h3><table><thead><tr><th>Pontos</th><th class="l">Data · diário</th><th class="l">Descrição</th><th>Valor</th><th class="l">Motivos</th></tr></thead><tbody>${RS.top.filter(x=>x.p<=to||(to>=12&&x.p>12)).slice(0,12).map(x=>`<tr><td>${x.sc}</td><td class="l">${esc(dtPT(x.d))} · ${esc(x.jr)}</td><td class="l" style="max-width:55mm">${esc(x.desc||'—')}</td><td>${rcE(x.tot)}</td><td class="l" style="max-width:none;white-space:normal">${x.sg.map(c=>RS_LBL[c][0]).join(' · ')}</td></tr>`).join('')}</tbody></table>`;
     try{ const AN=glAnomalias(Y,Yp,to).out.slice(0,12); if(AN.length) audH+=`<h3 class="st">Anomalias nas contas de gastos e rendimentos</h3><table><thead><tr><th class="l">Conta</th><th>Mês</th><th class="l">Tipo</th><th>Valor</th><th>Habitual</th></tr></thead><tbody>${AN.map(x=>`<tr><td class="l">${esc(x.id)} ${esc(glDesc(Y,x.id))}</td><td>${GL_MES[x.p-1]}</td><td class="l">${AN_LBL[x.t][0]}</td><td>${x.t==='falta'?'—':rcE(x.v)}</td><td>${rcE(x.h)}</td></tr>`).join('')}</tbody></table>`; }catch(e){} }
   const W=apWarnings(ap,r); if(W.length) audH+=`<h3 class="st">Avisos da análise</h3>${W.map(w=>`<div class="al"><div><span class="bd" style="background:${w[0]==='crit'?'#7C2D12':w[0]==='warn'?'#92400E':'#2C4670'}">${w[0]==='crit'?'crítico':w[0]==='warn'?'atenção':'nota'}</span></div><div>${esc(String(w[1]).replace(/<[^>]+>/g,''))}</div></div>`).join('')}`;
+  let pesH=''; try{ pesH=rcPessoal(X); }catch(e){ console.error(e); }
   // conclusões
   const rec=[]; const lg=Bl.v['=pc']?Bl.v['=ac']/Bl.v['=pc']:null, af=AT?CP/AT:null;
   if(lg!=null&&lg<1) rec.push('Reforçar a tesouraria de curto prazo: o ativo corrente não cobre o passivo corrente. Rever prazos de recebimento e pagamento e o perfil da dívida.');
@@ -7797,7 +7798,7 @@ async function rcRelatorio(){ const ap=S.ap; if(!ap||!ap.accounts.length) return
    .cv .ix{position:absolute;left:22mm;right:22mm;top:150mm;columns:2;column-gap:10mm;font-size:9pt;color:#E8EDF5}.cv .ix div{padding:1.2mm 0;border-bottom:.2mm solid #2C4670}.cv .ix b{color:#E3C27A;margin-right:3mm}
    td:first-child{max-width:none!important;white-space:normal!important}h3.st{font-size:10pt;color:#0B1F3A;font-weight:800;margin:4mm 0 1.5mm;padding-left:2mm;border-left:1mm solid #B8892B}.grid2{display:grid;grid-template-columns:1fr 1.3fr;gap:5mm;align-items:center}
    @media screen{.cv{margin:10px auto}.sheet{max-width:210mm;margin:0 auto;background:#fff;padding:10mm 12mm}body{background:#E9EDF3}}`;
-  const caps=['Sumário executivo','Balanço (modelo SNC)','Demonstração dos resultados por naturezas','Dívidas de e a terceiros'].concat(Y?['Fluxos de caixa e tesouraria']:[]).concat(mesV||cA.length?['Vendas']:[]).concat(['Custos e proveitos','Margens e rentabilidade']).concat(raiH?['Resultados mês a mês']:[]).concat(['Fiscalidade','Rácios e comparação com o setor']).concat(pluH?['Evolução plurianual']:[]).concat(audH?['Auditoria e pontos de atenção']:[]).concat(['Mapas de suporte do balanço','Mapas de suporte da demonstração dos resultados','Conciliação com a contabilidade','Conclusões e recomendações']);
+  const caps=['Sumário executivo','Balanço (modelo SNC)','Demonstração dos resultados por naturezas','Dívidas de e a terceiros'].concat(Y?['Fluxos de caixa e tesouraria']:[]).concat(mesV||cA.length?['Vendas']:[]).concat(['Custos e proveitos','Margens e rentabilidade']).concat(raiH?['Resultados mês a mês']:[]).concat(pesH?['Pessoal']:[]).concat(['Fiscalidade','Rácios e comparação com o setor']).concat(pluH?['Evolução plurianual']:[]).concat(audH?['Auditoria e pontos de atenção']:[]).concat(['Mapas de suporte do balanço','Mapas de suporte da demonstração dos resultados','Conciliação com a contabilidade','Conclusões e recomendações']);
   const top=`<div class="tp"><div><div class="k">Relatório contabilístico e financeiro · ${esc(per)}</div><h1>${esc(ap.empresa)}</h1><div style="color:#0B1F3A;margin-top:1mm">NIF ${esc(ap.nif||'')} · valores em euros · data de referência ${ref}</div></div><div class="r">${gab}<br>${resp}${resp?'<br>':''}${tit}</div></div>`;
   const okC=CC.C.filter(c=>c.ok).length;
   const html=`<!doctype html><html lang="pt-PT"><head><meta charset="utf-8"><title>Relatório Contabilístico e Financeiro — ${esc(ap.empresa)} — ${esc(per)}</title><style>${css}</style></head><body>
@@ -7819,6 +7820,7 @@ async function rcRelatorio(){ const ap=S.ap; if(!ap||!ap.accounts.length) return
     ${H('Custos e proveitos','Estrutura dos gastos, detalhe dos fornecimentos e serviços externos e evolução mensal.')}${custosH}
     ${H('Margens e rentabilidade')}${margH}
     ${raiH?H('Resultados mês a mês')+raiH:''}
+    ${pesH?H('Pessoal','Gastos com o pessoal, estrutura do pessoal e produtividade.')+pesH:''}
     ${H('Fiscalidade','Imposto sobre o rendimento estimado, tributações autónomas, pagamentos por conta e IVA.')}${rcFiscal(X)}
     ${H('Rácios e comparação com o setor')}${RT.html}
     ${pluH?H('Evolução plurianual')+pluH:''}
@@ -7881,6 +7883,256 @@ async function finAutoCalc(ap){ const src=ap&&ap.src; if(!src||src.kind!=='saft'
   ap.finAuto=out; ap.finAutoK=k; return out; }
 const _renAp1343=RENDER.apuramento; RENDER.apuramento=async function(){ try{ await finAutoCalc(S.ap); }catch(e){ console.error(e); } return _renAp1343.apply(this,arguments); };
 const _rcRel1343=rcRelatorio; rcRelatorio=async function(){ try{ await finAutoCalc(S.ap); }catch(e){} return _rcRel1343.apply(this,arguments); };
+
+/* =========================================================================
+   1.35 — PESSOAL
+   · IES (quadro 0529-A do anexo A): pessoas ao serviço e horas trabalhadas
+     (remuneradas, tempo completo/parcial, homens/mulheres) e gastos com o
+     pessoal por natureza. Lidos ao carregar o PDF da IES.
+   · Ficha da empresa: pessoal atual (opcional) — total, homens, mulheres.
+   · Relatório Contabilístico e Financeiro: capítulo «Pessoal» com os gastos
+     da contabilidade (subcontas 63, mês a mês, ano anterior), a estrutura do
+     pessoal e indicadores de produtividade.
+   ========================================================================= */
+const IES_PES=[['A6012','Pessoas ao serviço (remuneradas e não remuneradas)'],['A6013','Pessoas remuneradas'],['A6014','Pessoas não remuneradas'],['A6015','A tempo completo'],['A6017','A tempo parcial'],['A6019','Homens'],['A6020','Mulheres'],['A6022','Prestadores de serviços'],['A6023','Colocadas por agências de trabalho temporário']];
+const IES_PGS=[['A6024','Gastos com o pessoal'],['A6025','Remunerações dos órgãos sociais'],['A6027','Remunerações do pessoal'],['A6029','Benefícios pós-emprego'],['A6034','Indemnizações'],['A6035','Encargos sobre remunerações'],['A6036','Seguros de acidentes de trabalho e doenças profissionais'],['A6037','Gastos de ação social'],['A6038','Outros gastos com o pessoal'],['A6039','dos quais: formação']];
+const iesInt=s=>/^-?\d{1,3}(\.\d{3})+$/.test(s)||/^-?\d+$/.test(s);
+function iesPesLer(pages){ for(const p of pages){ const t=p.map(i=>i.s).join(' '); if(!/A6012/.test(t)||!/A6020/.test(t)) continue;
+    const codes=p.filter(i=>/^A60[0-4]\d$/.test(i.s)); const nums=p.filter(i=>iesInt(i.s)||iesNum(i.s)); const got={};
+    for(const n of nums){ let best=null,bd=1e9; for(const c of codes){ if(n.x<=c.x+5) continue; const dy=n.y-c.y; if(dy>4||dy<-13) continue; const d=Math.abs(dy)+(dy>0?2:0); if(d<bd){ bd=d; best=c; } } if(best) (got[best.s]=got[best.s]||[]).push(n); }
+    const pes={}, gst={}; for(const [k] of IES_PES){ const g=(got[k]||[]).sort((a,b)=>a.x-b.x); if(g.length) pes[k]=[iesVal(g[0].s),g[1]?iesVal(g[1].s):null]; }
+    for(const [k] of IES_PGS){ const g=(got[k]||[]).sort((a,b)=>a.x-b.x).filter(n=>iesNum(n.s)); if(g.length) gst[k]=iesVal(g[0].s); }
+    if(Object.keys(pes).length||Object.keys(gst).length) return {pes,gst}; }
+  return null; }
+const _iesRead135=iesRead; iesRead=async function(file){ const r=await _iesRead135.apply(this,arguments);
+  try{ const L=await pdfjsLib_(); const doc=await L.getDocument({data:new Uint8Array(await file.arrayBuffer())}).promise; const pages=[];
+    for(let i=1;i<=doc.numPages;i++){ const pg=await doc.getPage(i); const c=await pg.getTextContent(); const its=c.items.filter(it=>it.str&&it.str.trim()).map(it=>({s:it.str.trim(),x:it.transform[4],y:it.transform[5]})); const t=its.map(i=>i.s).join(' '); if(/A6012/.test(t)) pages.push(its); }
+    const P=iesPesLer(pages); if(P) r.pessoal=P; }catch(e){ console.error(e); }
+  return r; };
+const _iesResumo135=iesResumo; iesResumo=function(r){ const o=_iesResumo135.apply(this,arguments); if(r&&r.pessoal) o.pessoal=r.pessoal; return o; };
+
+/* ---------- Ficha: pessoal atual ---------- */
+const _empFicha135=empFicha; empFicha=async function(nif,after){ await _empFicha135.apply(this,arguments); const f=(S.EMP||{})[nif]||{}; const mb=$('#modal .mb'); if(!mb||$('#efTrab',mb)) return;
+  const T=f.trab||{}; const I=empIesUlt(f); const ip=I&&I.i.pessoal&&I.i.pessoal.pes;
+  const anchor=$('#efPme')?$('#efPme').closest('label'):($('#efCon')?$('#efCon').closest('label'):null); if(!anchor) return;
+  anchor.insertAdjacentHTML('afterend',`<div id="efTrab" style="grid-column:1/-1;margin-top:6px;padding:10px 12px;border:1px solid var(--line2);border-radius:12px"><b style="font-size:12.5px">Pessoal atual (opcional)</b><span class="hint"> — para o relatório; ${ip?`a IES ${esc(I.ano)} indica ${n0(ip.A6012?ip.A6012[0]:0)} pessoas (${n0(ip.A6019?ip.A6019[0]:0)} homens, ${n0(ip.A6020?ip.A6020[0]:0)} mulheres)`:'sem IES com o quadro do pessoal'}</span>
+    <div class="row" style="gap:10px;margin-top:6px"><label class="fld" style="max-width:150px">Trabalhadores<input class="inp" id="efTn" type="number" min="0" value="${T.n!=null?T.n:''}"></label><label class="fld" style="max-width:150px">Homens<input class="inp" id="efTh" type="number" min="0" value="${T.h!=null?T.h:''}"></label><label class="fld" style="max-width:150px">Mulheres<input class="inp" id="efTm" type="number" min="0" value="${T.m!=null?T.m:''}"></label><label class="fld" style="max-width:190px">Atualizado em<input class="inp" id="efTd" type="date" value="${esc(T.d||'')}"></label></div></div>`);
+  const ok=$('#efOk'); if(ok){ const prev=ok.onclick; ok.onclick=async e=>{ const v=id=>{ const x=$(id); return x&&x.value!==''?+x.value:null; }; window.__efTrab={n:v('#efTn'),h:v('#efTh'),m:v('#efTm'),d:($('#efTd')||{}).value||''}; return prev(e); }; } };
+const _empSave135=empSave; empSave=async function(f){ if(window.__efTrab){ const t=window.__efTrab; window.__efTrab=null; if(t.n!=null||t.h!=null||t.m!=null){ if(t.n==null&&(t.h!=null||t.m!=null)) t.n=(t.h||0)+(t.m||0); if(!t.d) t.d=isoD(new Date()); f.trab=t; } else delete f.trab; } return _empSave135.apply(this,arguments); };
+
+/* ---------- Relatório: capítulo Pessoal ---------- */
+const PES_SUB=[['631','Remunerações dos órgãos sociais'],['632','Remunerações do pessoal'],['633','Benefícios pós-emprego'],['634','Indemnizações'],['635','Encargos sobre remunerações'],['636','Seguros de acidentes no trabalho e doenças profissionais'],['637','Gastos de ação social'],['638','Outros gastos com o pessoal']];
+function rcPessoal(X){ const {ap,D,D2,Y,Yp,to,f}=X; const vn=D.vnd||0, fa=12/to; const gT=D.pes||0; let h='';
+  const sub=(B)=>{ const o={}; for(const [p] of PES_SUB) o[p]=0; let tot=0; for(const id in B){ if(!id.startsWith('63')) continue; const v=B[id].d-B[id].c; const k=PES_SUB.find(([p])=>id.startsWith(p)); o[k?k[0]:'638']+=v; tot+=v; } return {o,tot}; };
+  let SA=null,SP=null; if(Y){ SA=sub(glBal(Y,1,to,to>=12?1:0)); if(Yp) SP=sub(glBal(Yp,1,to,to>=12?1:0)); } else { const B={}; for(const a of ap.accounts) if(a.conta.startsWith('63')) B[a.conta]={d:a.saldo>0?a.saldo:0,c:a.saldo<0?-a.saldo:0}; SA=sub(B); }
+  const gTot=(D.fse||0)+(D.cmv||0)+gT+(D.dep||0)+(D.jur||0)+(D.ogs||0);
+  const I=f?empIesUlt(f):null; const ip=I&&I.i.pessoal?I.i.pessoal:null; const T=f&&f.trab; const nAt=T&&T.n?T.n:null; const nIes=ip&&ip.pes.A6012?ip.pes.A6012[0]:null; let nRef=nAt||nIes;
+  const FF=ap.folha&&ap.folha.tot&&String(ap.folha.ano||ap.ano)===String(ap.ano)?ap.folha:null; const nFf=FF?(FF.nEf||FF.n):null;
+  if(!(gT>0)&&!ip&&!nAt&&!FF) return '';
+  h+=`<div class="kpis">${`<div class="kpi"><div class="t">Gastos com o pessoal</div><div class="v">${rcE(gT)} €</div><div class="s">${D2?rcVH(gT,D2.pes)+' vs comparável':'no período'}</div></div>`}<div class="kpi"><div class="t">Peso nas vendas</div><div class="v">${rcP(vn?gT/vn:null)}</div><div class="s">${D2&&D2.vnd?'comparável '+rcP(D2.pes/D2.vnd):''}</div></div><div class="kpi"><div class="t">Peso nos gastos</div><div class="v">${rcP(gTot?gT/gTot:null)}</div><div class="s">dos gastos operacionais e financeiros</div></div><div class="kpi"><div class="t">Encargo médio mensal</div><div class="v">${rcE(gT/to)} €</div><div class="s">salários, encargos e seguros</div></div></div>`;
+  h+=`<h3 class="st">Gastos com o pessoal por natureza (subcontas 63)</h3><table><thead><tr><th>Natureza (SNC)</th><th>${ap.ano}</th><th>% do total</th>${SP?`<th>${+ap.ano-1} (mesmo período)</th><th>Variação</th>`:''}</tr></thead><tbody>${PES_SUB.filter(([p])=>Math.abs(SA.o[p])>0.005||(SP&&Math.abs(SP.o[p])>0.005)).map(([p,l])=>`<tr><td>${p} · ${l}</td><td>${rcE(SA.o[p])}</td><td>${rcP(SA.tot?SA.o[p]/SA.tot:null)}</td>${SP?`<td>${rcE(SP.o[p])}</td><td>${rcVH(SA.o[p],SP.o[p])}</td>`:''}</tr>`).join('')}<tr class="t"><td>Total</td><td>${rcE(SA.tot)}</td><td>100,0%</td>${SP?`<td>${rcE(SP.tot)}</td><td>${rcVH(SA.tot,SP.tot)}</td>`:''}</tr></tbody></table>${SA.o['632']>0&&SA.o['635']>0?`<p class="lead">Encargos sobre remunerações (635) equivalem a ${rcP(SA.o['635']/SA.o['632'])} das remunerações do pessoal (632)${SA.o['631']?` e ${rcP(SA.o['635']/(SA.o['631']+SA.o['632']))} das remunerações totais (631 + 632)`:''}.</p>`:''}`;
+  if(Y){ const mv=(YY,p)=>{ let s=0; for(const id in YY.acc){ if(!id.startsWith('63')) continue; const m=YY.acc[id].m[p]; if(m) s+=m[0]-m[1]; } return r2(s); }; const A=Array.from({length:to},(_,i)=>mv(Y,i+1)), P=Yp?Array.from({length:to},(_,i)=>mv(Yp,i+1)):null;
+    h+=`<h3 class="st">Gastos com o pessoal mês a mês</h3>${rcBars(GL_MES.slice(0,to).map(m=>m.slice(0,3)),[{n:String(ap.ano),v:A,c:'#0B1F3A'}].concat(P?[{n:String(+ap.ano-1),v:P,c:'#A3ACB9'}]:[]),{h:180})}<p class="lead">Os meses de subsídios de férias e de Natal aparecem mais altos quando são processados nesses meses.</p>`; }
+  try{ h+=rcFolha(X,SA); }catch(e){ console.error(e); }
+  if(ip){ const pe=ip.pes, g=x=>pe[x]?pe[x]:[null,null]; const tot=g('A6012');
+    h+=`<h3 class="st">Pessoas ao serviço e horas trabalhadas · IES ${esc(I.ano)}</h3><div class="grid2"><div>${pe.A6019||pe.A6020?rcDonut([{l:'Homens',v:g('A6019')[0]||0},{l:'Mulheres',v:g('A6020')[0]||0}]):''}</div><div><table><thead><tr><th>Descrição</th><th>N.º médio de pessoas</th><th>Horas trabalhadas</th><th>Horas por pessoa</th></tr></thead><tbody>${IES_PES.filter(([k])=>pe[k]&&(k==='A6012'||pe[k][0]||pe[k][1])).map(([k,l])=>`<tr class="${k==='A6012'?'t':''}"><td>${l}</td><td>${n0(pe[k][0])}</td><td>${pe[k][1]!=null?n0(pe[k][1]):'—'}</td><td>${pe[k][0]&&pe[k][1]?n0(pe[k][1]/pe[k][0]):'—'}</td></tr>`).join('')}</tbody></table></div></div>`;
+    const gi=ip.gst||{}; if(gi.A6024){ h+=`<table style="margin-top:3mm"><thead><tr><th>Gastos com o pessoal · IES ${esc(I.ano)}</th><th>Valor</th><th>% do total</th></tr></thead><tbody>${IES_PGS.filter(([k])=>gi[k]&&(k==='A6024'||Math.abs(gi[k])>0.005)).map(([k,l])=>`<tr class="${k==='A6024'?'t':''}"><td>${l}</td><td>${rcE(gi[k])}</td><td>${k==='A6024'?'100,0%':rcP(gi[k]/gi.A6024)}</td></tr>`).join('')}</tbody></table>`;
+      if(tot[0]&&tot[1]) h+=`<p class="lead">Em ${esc(I.ano)}: gasto médio por pessoa de <b>${rcE(gi.A6024/tot[0])} €</b> por ano (${rcE(gi.A6024/tot[0]/14)} € por mês em 14 meses) e <b>${rcE(gi.A6024/tot[1])} €</b> por hora trabalhada.</p>`; } }
+  if(nAt) h+=`<h3 class="st">Pessoal atual (ficha da empresa${T.d?' · '+esc(dtPT(T.d)):''})</h3><table><tbody><tr><td>Trabalhadores</td><td><b>${n0(T.n)}</b></td></tr>${T.h!=null?`<tr><td>Homens</td><td>${n0(T.h)} (${rcP(T.n?T.h/T.n:null)})</td></tr>`:''}${T.m!=null?`<tr><td>Mulheres</td><td>${n0(T.m)} (${rcP(T.n?T.m/T.n:null)})</td></tr>`:''}${nIes?`<tr><td>Variação face à IES ${esc(I.ano)}</td><td>${T.n-nIes>=0?'+':''}${n0(T.n-nIes)} pessoas</td></tr>`:''}</tbody></table>`;
+  const nUlt=FF&&FF.ult&&FF.ult.mes===to?FF.ult.n:null; if(nUlt) nRef=nUlt; else if(!nAt&&nFf) nRef=nFf;
+  if(nRef){ const vab=(D['=ebitda']||0)+gT; const rows=[['Vendas por trabalhador (anualizadas)',vn*fa/nRef],['Valor acrescentado bruto por trabalhador (anualizado)',vab*fa/nRef],['Gasto com o pessoal por trabalhador (anualizado)',gT*fa/nRef],['EBITDA por trabalhador (anualizado)',(D['=ebitda']||0)*fa/nRef]];
+    h+=`<h3 class="st">Produtividade</h3><table><thead><tr><th>Indicador</th><th>Valor</th></tr></thead><tbody>${rows.map(([l,v])=>`<tr><td>${l}</td><td><b>${rcE(v)} €</b></td></tr>`).join('')}<tr><td>Peso do pessoal no valor acrescentado (gastos com pessoal ÷ VAB)</td><td><b>${rcP(vab?gT/vab:null)}</b></td></tr></tbody></table><p class="lead">Calculado com ${nUlt?`${n0(nUlt)} pessoas ao serviço em ${esc(GL_MES[to-1])} (folha de férias do último mês)`:nAt?`${n0(nAt)} trabalhadores (ficha da empresa)`:nFf?`${n0(nFf)} pessoas com remuneração na folha de férias do período`:`o número médio de pessoas da IES ${esc(I.ano)} (${n0(nIes)})`}. VAB = EBITDA + gastos com o pessoal.</p>`; }
+  else h+=`<p class="lead">Para os indicadores por trabalhador, carregue a IES da empresa (quadro do pessoal) ou indique o pessoal atual na ficha da empresa, ou carregue a folha de férias nas Demonstrações.</p>`;
+  return h; }
+
+/* =========================================================================
+   1.36 — FOLHA DE FÉRIAS (acumulada) nas Demonstrações e no relatório
+   · Lê o PDF «Folha de férias» exportado do programa de salários (CentralGest),
+     com os meses acumulados (ex.: Meses >= 1, <= 11).
+   · Só aceita o ficheiro se TODAS as verificações baterem: cada funcionário
+     (abonos, descontos, líquido, encargos) e a soma dos funcionários igual ao
+     «Total da empresa». PDF digitalizado (imagem/OCR) é recusado.
+   · Na nuvem (análise) ficam só totais e contagens. Nomes e géneros ficam
+     apenas neste computador (para a relação nominal opcional).
+   ========================================================================= */
+const FF_COL=['venc','alim','hext','sfer','snat','oab','tab','irs','ss','sind','falt','ods','tds','liq','ess','eout','etot'];
+const FF_LBL={venc:'Vencimentos',alim:'Subsídio de alimentação',hext:'Horas extraordinárias',sfer:'Subsídio de férias',snat:'Subsídio de Natal',oab:'Outros abonos',tab:'Total de abonos',irs:'Retenção de IRS',ss:'Segurança Social (trabalhador)',sind:'Quotas sindicais',falt:'Faltas',ods:'Outros descontos',tds:'Total de descontos',liq:'Valor líquido',ess:'Encargos — Segurança Social (entidade)',eout:'Outros encargos',etot:'Total de encargos'};
+const FF_F=new Set('isabel raquel beatriz ines lurdes merces conceicao assuncao carmen ester ruth rute noemi liliane leonor matilde irene alice simone denise cristiane elisabete ivone rosario jaqueline ingrid nathalie celine odete arlete bernardete clarisse ivete marlene ilda dores luz nazare guadalupe glorinha emilie lucie aline cleonice deise gislaine joyce kelly michele nicole rachel suelen tatiane vivian yasmin zelia adelaide aurelie christine edite elizabete eunice heloise ines isaura judite lucilia madalena noemia salome solange viviane carol abigail miriam'.split(' '));
+const FF_M=new Set('luca joshua josua nikita ilya sasha andrea jonas elias tobias matias lucas tomas nicolas'.split(' '));
+const ffNorm=s=>String(s||'').normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLowerCase();
+function ffGenero(nome){ const p=ffNorm(nome).split(/\s+/).filter(Boolean); const n=p[0]||''; if(n==='maria'&&p[1]==='de'||n==='maria'||n==='ana') return 'M'; if(FF_F.has(n)) return 'M'; if(FF_M.has(n)) return 'H'; return /a$/.test(n)?'M':'H'; }
+const ffKey=ap=>'auditnux_ff_'+(ap.nif||apSlug(ap.empresa||''))+'_'+ap.ano;
+function ffLocalGet(ap){ try{ return JSON.parse(localStorage.getItem(ffKey(ap))||'null'); }catch(e){ return null; } }
+function ffLocalSet(ap,v){ try{ if(v) localStorage.setItem(ffKey(ap),JSON.stringify(v)); else localStorage.removeItem(ffKey(ap)); }catch(e){} }
+
+async function ffLer(file){ const L=await pdfjsLib_(); const doc=await L.getDocument({data:new Uint8Array(await file.arrayBuffer())}).promise; const lines=[]; let chars=0;
+  for(let i=1;i<=doc.numPages;i++){ const pg=await doc.getPage(i); const c=await pg.getTextContent(); const its=c.items.filter(it=>it.str&&it.str.trim()).map(it=>({s:it.str.trim(),x:it.transform[4],y:it.transform[5]})); chars+=its.reduce((a,b)=>a+b.s.length,0); for(const r of iesLines(its)) lines.push(r.it.map(i=>i.s).join(' ').replace(/\s+/g,' ').trim()); }
+  const R={empresa:'',ano:'',de:null,ate:null,emitido:'',pes:[],tot:null,erros:[],paginas:doc.numPages};
+  let meta=''; try{ const md=await doc.getMetadata(); meta=[md.info&&md.info.Creator,md.info&&md.info.Producer].join(' '); }catch(e){}
+  if(/OmniPage|ABBYY|Tesseract|OCR|scan/i.test(meta)){ R.erros.push('Este PDF é uma folha impressa e digitalizada (o texto foi reconhecido por OCR e pode ter erros). Exporte a folha diretamente do programa de salários para PDF.'); return R; }
+  if(chars<200){ R.erros.push('O PDF não tem texto (é uma imagem digitalizada). Exporte a folha diretamente do programa de salários para PDF.'); return R; }
+  const txt=lines.join('\n'); if(!/Folha de f[ée]rias/i.test(txt)) R.erros.push('Este PDF não parece ser uma «Folha de férias».');
+  if(/Colaborador/.test(txt)&&/Data Processamento/i.test(txt)) return ffLerB(doc,R);
+  const mM=txt.match(/Meses\s*>=\s*(\d{1,2})\s*,\s*<=\s*(\d{1,2})/i)||txt.match(/Meses\s*=\s*(\d{1,2})()/i); if(mM){ R.de=+mM[1]; R.ate=+(mM[2]||mM[1]); }
+  const mE=txt.match(/Emitido em\s*(\d{2})-(\d{2})-(\d{4})/i); if(mE) R.emitido=`${mE[3]}-${mE[2]}-${mE[1]}`;
+  for(const l of lines){ const m=l.match(/^(.{3,}?),\s*(20\d\d)$/); if(m&&!/Meses|Emitido|P[áa]gina/i.test(l)){ R.empresa=m[1].trim(); R.ano=m[2]; break; } }
+  const SKIP=/^(Total|Estabelecimento|Departamento|Sec[çc][ãa]o|P[áa]gina|Licenciado|Emitido|Folha de|\(?Meses|F\s?U\s?N\s?C|A\s?B\s?O\s?N|D\s?E\s?S\s?C|V\s?A\s?L\s?O\s?R|Vencimento|ENCARGOS|E\s?N\s?C)/i;
+  const nums=t=>t.filter(x=>iesNum(x)).map(iesVal);
+  let cur=null, tot=null, totPend=false; const done=[];
+  const fecha=()=>{ if(cur){ if(cur.v.length===17) done.push(cur); else R.erros.push(`Funcionário ${cur.c} ${cur.n}: foram lidos ${cur.v.length} valores em vez de 17.`); cur=null; } };
+  for(const l of lines){ const t=l.split(' ');
+    if(/^Total da empresa/i.test(l)){ fecha(); tot=nums(t); totPend=tot.length<17; continue; }
+    if(totPend){ const n=nums(t); if(n.length&&n.length===t.length){ tot=tot.concat(n); totPend=tot.length<17; continue; } totPend=false; }
+    if(/^\d{1,6}$/.test(t[0])&&t[1]&&/[A-Za-zÀ-ÿ]/.test(t[1])&&!iesNum(t[1])){ fecha(); const nm=[]; const v=[]; for(const x of t.slice(1)){ if(iesNum(x)) v.push(iesVal(x)); else if(!v.length) nm.push(x); } cur={c:t[0],n:nm.join(' '),v}; if(v.length>17){ R.erros.push(`Funcionário ${cur.c}: valores a mais na linha.`); cur=null; } continue; }
+    if(SKIP.test(l)){ if(/^Total/i.test(l)) fecha(); continue; }
+    if(cur){ const n=nums(t); if(n.length&&n.length===t.length){ cur.v=cur.v.concat(n); if(cur.v.length>17){ R.erros.push(`Funcionário ${cur.c}: valores a mais.`); cur=null; } continue; }
+      if(!n.length&&/^[A-Za-zÀ-ÿ'.\- ]+$/.test(l)){ cur.n=(cur.n+' '+l).trim(); continue; } } }
+  fecha();
+  // agrupa por código (folhas acumuladas que repetem o funcionário)
+  const by={}; for(const p of done){ const o=by[p.c]||(by[p.c]={c:p.c,n:p.n,v:Array(17).fill(0)}); p.v.forEach((x,i)=>o.v[i]=r2(o.v[i]+x)); }
+  R.pes=Object.values(by).sort((a,b)=>a.c.localeCompare(b.c,undefined,{numeric:true})); for(const p of R.pes){ p.tab=p.v[6]; p.falt=p.v[10]; }
+  R.abc=[['venc','Vencimentos'],['alim','Subsídio de alimentação'],['hext','Horas extraordinárias'],['sfer','Subsídio de férias'],['snat','Subsídio de Natal'],['oab','Outros abonos']]; R.faltLbl='Faltas descontadas';
+  // verificações de cada funcionário
+  const near=(a,b)=>Math.abs(a-b)<=0.02;
+  for(const p of R.pes){ const v=p.v; const ab=v.slice(0,6).reduce((a,b)=>a+b,0), ds=v.slice(7,12).reduce((a,b)=>a+b,0);
+    if(!near(ab,v[6])) R.erros.push(`${p.c} ${p.n}: soma dos abonos (${rcE(ab)}) ≠ total (${rcE(v[6])}).`);
+    if(!near(ds,v[12])) R.erros.push(`${p.c} ${p.n}: soma dos descontos (${rcE(ds)}) ≠ total (${rcE(v[12])}).`);
+    if(!near(v[6]-v[12],v[13])) R.erros.push(`${p.c} ${p.n}: abonos − descontos ≠ valor líquido.`);
+    if(!near(v[14]+v[15],v[16])) R.erros.push(`${p.c} ${p.n}: soma dos encargos ≠ total.`); }
+  if(!tot||tot.length!==17) R.erros.push('Não encontrei a linha «Total da empresa» completa — não é possível confirmar a leitura.');
+  else { R.tot={}; FF_COL.forEach((k,i)=>R.tot[k]=tot[i]); FF_COL.forEach((k,i)=>{ const s=r2(R.pes.reduce((a,p)=>a+p.v[i],0)); if(Math.abs(s-tot[i])>0.05) R.erros.push(`${FF_LBL[k]}: soma dos funcionários ${rcE(s)} € ≠ «Total da empresa» ${rcE(tot[i])} €.`); }); }
+  if(!R.pes.length) R.erros.push('Não foram encontrados funcionários na folha.');
+  return R; }
+
+function ffResumo(R,gen){ const pes=R.pes.map(p=>({c:p.c,n:p.n,g:gen[p.c]||ffGenero(p.n),ef:r2(p.tab-p.falt)>0.005})); const h=pes.filter(p=>p.g==='H').length, m=pes.length-h; const efs=pes.filter(p=>p.ef);
+  return {pes, F:{empresa:R.empresa,ano:R.ano,de:R.de,ate:R.ate,emitido:R.emitido,n:pes.length,h,m,nEf:efs.length,hEf:efs.filter(p=>p.g==='H').length,mEf:efs.filter(p=>p.g==='M').length,tot:R.tot,abc:R.abc,faltLbl:R.faltLbl,formato:R.formato||'A',lidoEm:new Date().toISOString()}}; }
+
+/* folha de férias — formato «Folha de Férias por Empregado» (CentralGest, FastReport) */
+const FFB_MAP={'venc':'venc','diut':'diut','aliment':'alim','acusto':'acusto','hextra':'hext','subferias':'sfer','subnatal':'snat','ferpag':'ferpag','outros':'oab'};
+const FFB_LB={venc:'Vencimentos',diut:'Diuturnidades',alim:'Subsídio de alimentação',acusto:'Ajudas de custo',hext:'Horas extraordinárias',sfer:'Subsídio de férias',snat:'Subsídio de Natal',ferpag:'Férias pagas',oab:'Outros abonos'};
+async function ffLerB(doc,R){ R.formato='B'; const pgs=[];
+  for(let i=1;i<=doc.numPages;i++){ const pg=await doc.getPage(i); const c=await pg.getTextContent(); pgs.push(c.items.filter(it=>it.str&&it.str.trim()).map(it=>({s:it.str.trim(),x:it.transform[4],y:it.transform[5],r:it.transform[4]+it.width}))); }
+  const all=pgs.flat(); const head=[...pgs[0]].sort((a,b)=>b.y-a.y).find(i=>/^\d+\s*-\s*\S/.test(i.s)); R.empresa=(head?head.s:'').replace(/^\d+\s*-\s*/,'').trim();
+  const dp=all.map(i=>i.s).join(' ').match(/(\d{2})-(\d{2})-(\d{4})\s*At[ée]\s*(\d{2})-(\d{2})-(\d{4})/i); if(dp){ R.de=+dp[2]; R.ate=+dp[5]; R.ano=dp[3]; if(dp[3]!==dp[6]) R.erros.push('A folha abrange dois anos civis — exporte só meses do mesmo ano.'); } else R.erros.push('Não encontrei o período («Data Processamento … Até …»).');
+  const by={}; let cnt=null, tot=null, cols=null, abc=null;
+  for(const items of pgs){ const rows=iesLines(items); const hr=rows.find(r=>r.it.some(i=>/^Colaborador$/.test(i.s))); if(!hr){ continue; }
+    const hs=hr.it.filter(i=>i.s!=='Colaborador').sort((a,b)=>a.x-b.x); const tIdx=hs.map((h,i)=>/^Total$/i.test(h.s)?i:-1).filter(i=>i>=0);
+    if(tIdx.length!==2){ R.erros.push('Cabeçalho da folha não reconhecido (colunas «Total» de abonos e descontos).'); return R; }
+    cols=hs.map((h,i)=>{ const slug=ffNorm(h.s).replace(/[^a-z]/g,''); let k; if(i<tIdx[0]) k=FFB_MAP[slug]||('ab_'+slug); else if(i===tIdx[0]) k='tab'; else if(i<tIdx[1]) k='d_'+slug; else if(i===tIdx[1]) k='tds'; else k=slug==='liquido'?'liq':slug==='especie'?'esp':slug==='apagar'?'pagar':'z_'+slug; return {k,l:h.s,r:h.r,ab:i<tIdx[0],ds:i>tIdx[0]&&i<tIdx[1]}; });
+    if(!abc) abc=cols.filter(c=>c.ab).map(c=>[c.k,FFB_LB[c.k]||c.l]);
+    const colOf=n=>{ let b=null,bd=1e9; for(const c of cols){ const d=Math.abs(c.r-n.r); if(d<bd){ bd=d; b=c; } } return bd<=12?b:null; };
+    let cur=null;
+    for(const r of rows){ if(r===hr||r.y>=hr.y-1) continue; const t=r.it.map(i=>i.s).join(' ');
+      const m=t.match(/^(\d{1,6})\s*-\s*([A-Za-zÀ-ÿ].*)$/); if(m&&!r.it.some(i=>iesNum(i.s))){ cur=by[m[1]]||(by[m[1]]={c:m[1],n:m[2].trim(),k:{}}); continue; }
+      const isTot=/^Total:/i.test(t); const nums=r.it.filter(i=>iesNum(i.s));
+      if(isTot){ const mc=t.match(/\((\d+)\)/); if(mc) cnt=+mc[1]; tot={}; for(const n of nums){ const c=colOf(n); if(!c){ R.erros.push('Valor do total fora das colunas: '+n.s); continue; } tot[c.k]=r2((tot[c.k]||0)+iesVal(n.s)); } cur=null; continue; }
+      if(cur&&nums.length&&nums.length===r.it.length){ for(const n of nums){ const c=colOf(n); if(!c){ R.erros.push(`${cur.c} ${cur.n}: valor ${n.s} fora das colunas.`); continue; } cur.k[c.k]=r2((cur.k[c.k]||0)+iesVal(n.s)); } } } }
+  if(!cols){ R.erros.push('Cabeçalho da folha («Colaborador», «Venc.», …) não encontrado.'); return R; }
+  R.pes=Object.values(by).sort((a,b)=>(+a.c)-(+b.c)); R.abc=abc; R.faltLbl='Faltas e doença descontadas';
+  const near=(a,b)=>Math.abs(a-b)<=0.02; const g=(o,k)=>o[k]||0; const fk=cols.filter(c=>/^d_(fjustific|finjust|doenca)$/.test(c.k)).map(c=>c.k);
+  for(const p of R.pes){ const ab=cols.filter(c=>c.ab).reduce((a,c)=>a+g(p.k,c.k),0), ds=cols.filter(c=>c.ds).reduce((a,c)=>a+g(p.k,c.k),0);
+    if(!near(ab,g(p.k,'tab'))) R.erros.push(`${p.c} ${p.n}: soma dos abonos (${rcE(ab)}) ≠ total (${rcE(g(p.k,'tab'))}).`);
+    if(!near(ds,g(p.k,'tds'))) R.erros.push(`${p.c} ${p.n}: soma dos descontos (${rcE(ds)}) ≠ total (${rcE(g(p.k,'tds'))}).`);
+    if(!near(g(p.k,'tab')-g(p.k,'tds'),g(p.k,'liq'))) R.erros.push(`${p.c} ${p.n}: abonos − descontos ≠ líquido.`);
+    if(p.k.pagar!=null&&!near(g(p.k,'liq')-g(p.k,'esp'),p.k.pagar)&&!near(g(p.k,'liq'),p.k.pagar)) R.erros.push(`${p.c} ${p.n}: valor a pagar não confere com o líquido.`);
+    p.tab=g(p.k,'tab'); p.falt=r2(fk.reduce((a,k)=>a+g(p.k,k),0)); }
+  if(!tot) R.erros.push('Não encontrei a linha «Total» da folha — não é possível confirmar a leitura.');
+  else { if(cnt!=null&&cnt!==R.pes.length) R.erros.push(`O total da folha indica ${cnt} colaboradores e foram lidos ${R.pes.length}.`);
+    for(const c of cols){ const sm=r2(R.pes.reduce((a,p)=>a+g(p.k,c.k),0)); if(Math.abs(sm-g(tot,c.k))>0.05) R.erros.push(`${c.l}: soma dos colaboradores ${rcE(sm)} € ≠ total da folha ${rcE(g(tot,c.k))} €.`); }
+    const T={}; for(const c of cols) T[c.k]=g(tot,c.k); T.falt=r2(fk.reduce((a,k)=>a+g(tot,k),0)); T.irs=g(tot,'d_irs'); T.ss=g(tot,'d_segsocial'); T.ess=null; T.etot=null; T.eout=0; R.tot=T; }
+  if(!R.pes.length) R.erros.push('Não foram encontrados colaboradores na folha.');
+  return R; }
+
+async function ffCarregar(){ const ap=S.ap; if(!ap||!ap.accounts.length) return toast('Abra primeiro uma análise.','err');
+  const inp=document.createElement('input'); inp.type='file'; inp.multiple=true; inp.accept='application/pdf,.pdf';
+  inp.onchange=async()=>{ const fs=[...inp.files]; if(!fs.length) return; if(fs.length>3) return toast('Escolha no máximo 3 PDFs: a folha acumulada, a do último mês e a do primeiro mês.','err'); toast('A ler '+(fs.length>1?fs.length+' folhas de férias':'a folha de férias')+'…');
+    const L=[]; for(const f of fs){ try{ const R=await ffLer(f); R.ficheiro=f.name; L.push(R); }catch(e){ console.error(e); return toast('Não foi possível ler '+esc(f.name)+': '+esc(e.message||e),'err'); } }
+    ffModal(L); };
+  inp.click(); }
+
+// organiza as folhas: acumulada (A), último mês (U) e primeiro mês (P)
+function ffOrganiza(L,ap){ const err=[], av=[]; const loc=ffLocalGet(ap)||{}; const F0=ap.folha&&ap.folha.tot&&String(ap.folha.ano)===String(ap.ano)?ap.folha:null;
+  const acc=L.filter(R=>R.ate>R.de); let A=null;
+  if(acc.length>1) err.push('Escolheu mais do que uma folha acumulada. Escolha só uma (meses 1 até ao mês da análise).');
+  else if(acc.length===1) A={src:'novo',R:acc[0],de:acc[0].de,ate:acc[0].ate,ano:acc[0].ano,empresa:acc[0].empresa};
+  else if(F0&&loc.pes&&loc.pes.length) A={src:'guardado',de:F0.de,ate:F0.ate,ano:F0.ano,empresa:F0.empresa};
+  else if(L.length===1) A={src:'novo',R:L[0],de:L[0].de,ate:L[0].ate,ano:L[0].ano,empresa:L[0].empresa};
+  else err.push('Falta a folha acumulada (meses 1 até ao mês da análise). As folhas de um só mês servem para identificar admissões e saídas e precisam da acumulada.');
+  let U=null,P=null;
+  if(A){ for(const R of L){ if(A.R===R) continue; if(R.ano&&A.ano&&String(R.ano)!==String(A.ano)){ err.push(`${R.ficheiro}: é de ${R.ano} e a folha acumulada é de ${A.ano}.`); continue; }
+      if(R.de===A.ate&&R.ate===A.ate) U=R; else if(R.de===A.de&&R.ate===A.de) P=R; else av.push(`${R.ficheiro}: o mês ${R.de} não é o primeiro (${A.de}) nem o último (${A.ate}) da folha acumulada — não foi usada.`); }
+    if(A.de===A.ate){ U=U||A.R||null; P=null; }
+    // reaproveita folhas de um mês já carregadas antes, se forem do mesmo período
+    if(!U&&loc.ult&&loc.ult.mes===A.ate&&String(loc.ano||'')===String(A.ano)) U={stored:loc.ult};
+    if(!P&&loc.pri&&loc.pri.mes===A.de&&String(loc.ano||'')===String(A.ano)) P={stored:loc.pri}; }
+  return {A,U,P,err,av,loc,F0}; }
+
+function ffModal(L){ const ap=S.ap; const src=ap.src||{}; const to=src.kind==='saft'?(+src.to||12):(+String(ap.data||'').slice(5,7)||12);
+  const bad=L.filter(R=>R.erros.length);
+  if(bad.length){ modal(`${ico('alert')} Folha de férias não aceite`,`${bad.map(R=>`<p style="margin:8px 0 4px"><b>${esc(R.ficheiro)}</b></p><ul style="margin:0 0 8px 18px">${R.erros.slice(0,10).map(e=>`<li>${esc(e)}</li>`).join('')}${R.erros.length>10?`<li>… e mais ${R.erros.length-10}</li>`:''}</ul>`).join('')}
+    <p>Para não pôr números errados no relatório, cada folha só é aceite quando todas as verificações batem certo.</p>
+    <div class="hint"><b>Como exportar (CentralGest):</b> Salários › Mapas › Folha de férias › meses de <b>1</b> até <b>${to}</b> (${esc(GL_MES[to-1]||'')}) para a acumulada; meses <b>${to}</b> a <b>${to}</b> para a do último mês; <b>1</b> a <b>1</b> para a do primeiro mês › Pré-visualizar › exportar em <b>PDF</b>. Não imprima e digitalize.</div>`,`<button class="btn gold" onclick="closeModal()">Fechar</button>`); return; }
+  const O=ffOrganiza(L,ap);
+  if(O.err.length){ modal(`${ico('alert')} Folha de férias`,`<ul style="margin:6px 0 10px 18px">${O.err.map(e=>`<li>${esc(e)}</li>`).join('')}</ul>`,`<button class="btn gold" onclick="closeModal()">Fechar</button>`); return; }
+  const {A}=O; const gen={}; for(const p of (O.loc.pes||[])) gen[p.c]=p.g;
+  const base=A.src==='novo'?ffResumo(A.R,gen).pes:(O.loc.pes||[]).map(p=>({...p}));
+  const cod=new Set(base.map(p=>p.c)); const avS=[]; for(const k of ['U','P']){ const X=O[k]; if(X&&X.stored&&X.stored.c.some(c=>!cod.has(c))){ O[k]=null; avS.push(`A folha ${k==='U'?'do último':'do primeiro'} mês carregada antes não coincide com esta folha acumulada e deixou de ser usada — carregue-a de novo se necessário.`); } }
+  const setU=O.U?new Set(O.U.stored?O.U.stored.c:O.U.pes.map(p=>p.c)):null, setP=O.P?new Set(O.P.stored?O.P.stored.c:O.P.pes.map(p=>p.c)):null;
+  const fora=[...(setU||[]),...(setP||[])].filter(c=>!cod.has(c)); if(fora.length){ modal(`${ico('alert')} Folhas não coincidem`,`<p>As folhas de um só mês têm funcionários que não aparecem na folha acumulada (n.º ${esc([...new Set(fora)].join(', '))}). Confirme que são da mesma empresa e do mesmo ano e que a acumulada começa no mês ${A.de} e acaba no mês ${A.ate}.</p>`,`<button class="btn gold" onclick="closeModal()">Fechar</button>`); return; }
+  for(const p of base){ p.at=setU?setU.has(p.c):null; p.ini=setP?setP.has(p.c):null; }
+  const av=[...O.av,...avS]; if(A.ano&&String(A.ano)!==String(ap.ano)) av.push(`A folha é de <b>${esc(A.ano)}</b> e a análise é de <b>${esc(ap.ano)}</b>.`);
+  if(A.ate!=null&&A.ate!==to) av.push(`A folha acumulada vai até <b>${esc(GL_MES[A.ate-1]||A.ate)}</b> e a análise até <b>${esc(GL_MES[to-1])}</b>. Para comparar com a contabilidade, exporte os meses 1 a ${to}.`);
+  if(A.de!=null&&A.de!==1) av.push(`A folha acumulada começa no mês <b>${A.de}</b>. Se a empresa iniciou atividade nesse mês, está correto.`);
+  if(A.empresa&&ap.empresa){ const a=ffNorm(A.empresa).replace(/[^a-z0-9]/g,''), b=ffNorm(ap.empresa).replace(/[^a-z0-9]/g,''); if(a.slice(0,10)!==b.slice(0,10)) av.push(`Empresa na folha: <b>${esc(A.empresa)}</b> · análise: <b>${esc(ap.empresa)}</b>. Confirme que é a mesma empresa.`); }
+  const mes=m=>m?GL_MES[m-1]:'—'; const slot=(ok,t,d)=>`<div style="flex:1;min-width:180px;padding:8px 10px;border:1px solid var(--line2);border-radius:10px"><b>${ok?'✓':'—'} ${t}</b><div class="hint" style="margin:2px 0 0">${d}</div></div>`;
+  const nA=base.length, nU=setU?base.filter(p=>p.at).length:null, nP=setP?base.filter(p=>p.ini).length:null, sai=setU?base.filter(p=>!p.at).length:null, adm=setP?base.filter(p=>!p.ini).length:null;
+  modal(`${ico('users')} Folha de férias — ${esc(A.empresa||ap.empresa)}`,`
+    <div class="row" style="gap:8px;margin:0 0 8px">${slot(1,A.de===A.ate?`Folha de ${esc(mes(A.de))}`:`Acumulada · ${esc(mes(A.de))} a ${esc(mes(A.ate))}`,`${nA} pessoas${A.src==='guardado'?' · já carregada antes':' · leitura confirmada com o «Total da empresa»'}`)}${slot(!!setU,`Último mês · ${esc(mes(A.ate))}`,setU?`${nU} pessoas ao serviço · ${sai} saídas no período`:'opcional — identifica quem saiu e o pessoal atual')}${slot(!!setP,`Primeiro mês · ${esc(mes(A.de))}`,setP?`${nP} pessoas no início · ${adm} admissões no período`:'opcional — identifica as admissões')}</div>
+    ${av.length?`<div class="hint" style="margin:0 0 8px;border-left:3px solid #C9A227;padding-left:8px">${av.map(a=>'⚠ '+a).join('<br>')}</div>`:''}
+    ${!setU||!setP?`<p class="hint" style="margin:0 0 8px">Pode carregar as folhas em falta agora ou mais tarde: clique outra vez em «Folha de férias» e escolha só essas (a acumulada fica guardada).</p>`:''}
+    <p style="margin:6px 0">Confirme o género de cada pessoa (proposto pelo primeiro nome — corrija se necessário):</p>
+    <div style="max-height:42vh;overflow:auto;border:1px solid var(--line2);border-radius:10px"><table class="tbl" style="width:100%"><thead><tr><th>N.º</th><th>Nome</th><th>Género</th><th>Situação no período</th></tr></thead><tbody>${base.map((p,i)=>`<tr><td>${esc(p.c)}</td><td>${esc(p.n)}</td><td><select class="inp" data-ffg="${i}" style="padding:4px 8px;min-width:120px"><option value="H" ${p.g==='H'?'selected':''}>Homem</option><option value="M" ${p.g==='M'?'selected':''}>Mulher</option></select></td><td>${esc(ffSit(p))}</td></tr>`).join('')}</tbody></table></div>
+    <div id="ffCnt" style="margin-top:8px;font-weight:700"></div>
+    <label class="lx-it" style="margin-top:8px"><input type="checkbox" id="ffRel" ${ap.folha&&ap.folha.rel===false?'':'checked'}><span>Incluir no relatório a relação nominal (n.º, nome, género e movimento — sem salários individuais)</span></label>
+    <p class="hint">Na análise (nuvem) ficam só os totais e as contagens. Os nomes ficam apenas neste computador.</p>`,
+    `<button class="btn" onclick="closeModal()">Cancelar</button>${ap.folha?`<button class="btn" id="ffDel">${ico('trash')} Retirar folha da análise</button>`:''}<button class="btn gold" id="ffOk">${ico('check')} Confirmar e guardar</button>`);
+  const cnt=()=>{ const g=[...document.querySelectorAll('[data-ffg]')].map(s=>s.value); const h=g.filter(x=>x==='H').length; $('#ffCnt').textContent=`${g.length} pessoas no período · ${h} homens · ${g.length-h} mulheres`+(nU!=null?` · ${nU} ao serviço em ${mes(A.ate)}`:''); };
+  document.querySelectorAll('[data-ffg]').forEach(s=>s.onchange=cnt); cnt();
+  const del=$('#ffDel'); if(del) del.onclick=async()=>{ delete ap.folha; ffLocalSet(ap,null); closeModal(); await apSave(true); toast('Folha de férias retirada da análise.'); go('apuramento'); };
+  $('#ffOk').onclick=async()=>{ document.querySelectorAll('[data-ffg]').forEach(s=>base[+s.dataset.ffg].g=s.value);
+    let F; if(A.src==='novo'){ const g={}; base.forEach(p=>g[p.c]=p.g); F=ffResumo(A.R,g).F; F.ficheiro=A.R.ficheiro; } else { F=JSON.parse(JSON.stringify(O.F0)); const efs=base.filter(p=>p.ef); F.h=base.filter(p=>p.g==='H').length; F.m=base.length-F.h; F.hEf=efs.filter(p=>p.g==='H').length; F.mEf=efs.length-F.hEf; }
+    F.rel=$('#ffRel').checked; const cg=arr=>({n:arr.length,h:arr.filter(p=>p.g==='H').length,m:arr.filter(p=>p.g==='M').length});
+    if(setU){ const at=base.filter(p=>p.at); F.ult={mes:A.ate,...cg(at),ef:at.filter(p=>p.ef).length}; if(A.de!==A.ate) F.sai=cg(base.filter(p=>!p.at)); else delete F.sai; } else { delete F.ult; delete F.sai; }
+    if(setP){ F.pri={mes:A.de,...cg(base.filter(p=>p.ini))}; F.adm=cg(base.filter(p=>!p.ini)); } else { delete F.pri; delete F.adm; }
+    ap.folha=F; ffLocalSet(ap,{ano:String(A.ano||ap.ano),pes:base.map(p=>({c:p.c,n:p.n,g:p.g,ef:p.ef,at:p.at,ini:p.ini})),ult:setU?{mes:A.ate,c:[...setU]}:null,pri:setP?{mes:A.de,c:[...setP]}:null});
+    closeModal(); await apSave(true); toast(`Folha de férias guardada: ${F.n} pessoas no período${F.ult?` · ${F.ult.n} ao serviço em ${mes(A.ate)}`:''}${F.adm?` · ${F.adm.n} admissões`:''}${F.sai?` · ${F.sai.n} saídas`:''}.`,'ok'); go('apuramento'); }; }
+function ffSit(p){ const m=[]; if(p.ini===false) m.push('Admitido no período'); if(p.at===false) m.push('Saiu no período'); if(!m.length) m.push(p.at?'Ao serviço':(p.ef?'Com remuneração':'Na folha do período')); if(!p.ef) m.push('sem remuneração efetiva'); return m.join(' · '); }
+
+const _apRestore136=apRestore; apRestore=function(st){ const ap=_apRestore136.apply(this,arguments); if(st&&st.folha&&typeof st.folha==='object') ap.folha=JSON.parse(JSON.stringify(st.folha)); return ap; };
+
+// botão nas Demonstrações (ao lado do relatório)
+const _renAp136=RENDER.apuramento; RENDER.apuramento=async function(){ const r=await _renAp136.apply(this,arguments);
+  try{ const bar=$('#v-apuramento .pbar'); const rc=bar&&$('#apRcf',bar); if(!rc||$('#apFf',bar)) return r; const F=S.ap.folha;
+    rc.insertAdjacentHTML('beforebegin',`<button class="btn sm" id="apFf" title="Carregar a folha de férias acumulada (PDF do programa de salários) — pessoas, homens e mulheres e conciliação com as contas 63">${ico('users')} Folha de férias${F?` ✓ ${F.de?esc(GL_MES[F.de-1].slice(0,3)):''}${F.ate&&F.ate!==F.de?'–'+esc(GL_MES[F.ate-1].slice(0,3)):''} · ${F.n}${F.ult?' · '+F.ult.n+' atuais':''}`:''}</button>`);
+    $('#apFf',bar).onclick=()=>ffCarregar(); }catch(e){ console.error(e); } return r; };
+
+// relatório: bloco da folha dentro do capítulo Pessoal
+function rcFolha(X,SA){ const {ap,to}=X; const F=ap.folha; if(!F||!F.tot||String(F.ano||ap.ano)!==String(ap.ano)) return ''; const T=F.tot; let h='';
+  const per=F.de&&F.de===F.ate?`${GL_MES[F.de-1]} de ${F.ano||ap.ano}`:`${F.de?GL_MES[F.de-1]:'janeiro'} a ${F.ate?GL_MES[F.ate-1]:'—'} de ${F.ano||ap.ano}`;
+  h+=`<h3 class="st">Folha de férias · ${esc(per)}</h3><div class="grid2"><div>${rcDonut([{l:'Homens',v:F.h},{l:'Mulheres',v:F.m}])}</div><div><table><tbody><tr class="t"><td>Pessoas na folha do período</td><td><b>${n0(F.n)}</b></td></tr><tr><td>Homens</td><td>${n0(F.h)} (${rcP(F.n?F.h/F.n:null)})</td></tr><tr><td>Mulheres</td><td>${n0(F.m)} (${rcP(F.n?F.m/F.n:null)})</td></tr>${F.nEf!==F.n?`<tr><td>Com remuneração efetiva no período</td><td>${n0(F.nEf)}</td></tr><tr><td>Sem remuneração efetiva (faltas/ausência)</td><td>${n0(F.n-F.nEf)}</td></tr>`:''}</tbody></table></div></div>`;
+  if(F.sai||F.pri){ const M=GL_MES; const ini=F.pri?F.pri.n:null, fim=F.ult?F.ult.n:null; const ok=ini!=null&&fim!=null&&F.adm&&F.sai&&ini+F.adm.n-F.sai.n===fim; const med=ini!=null&&fim!=null?(ini+fim)/2:null;
+    h+=`<table style="margin-top:3mm"><thead><tr><th>Admissões e saídas no período</th><th>Pessoas</th><th>Homens</th><th>Mulheres</th></tr></thead><tbody>${F.pri?`<tr><td>Pessoal no início (${esc(M[F.pri.mes-1])})</td><td>${n0(F.pri.n)}</td><td>${n0(F.pri.h)}</td><td>${n0(F.pri.m)}</td></tr>`:''}${F.adm?`<tr><td>+ Admissões</td><td>${n0(F.adm.n)}</td><td>${n0(F.adm.h)}</td><td>${n0(F.adm.m)}</td></tr>`:''}${F.sai?`<tr><td>− Saídas</td><td>${n0(F.sai.n)}</td><td>${n0(F.sai.h)}</td><td>${n0(F.sai.m)}</td></tr>`:''}${F.ult?`<tr class="t"><td>Pessoal ao serviço no fim (${esc(M[F.ult.mes-1])})${ok?' ✓':''}</td><td>${n0(F.ult.n)}</td><td>${n0(F.ult.h)}</td><td>${n0(F.ult.m)}</td></tr>`:''}</tbody></table>
+    <p class="lead">${ok?`Confirmado: ${n0(ini)} no início + ${n0(F.adm.n)} admissões − ${n0(F.sai.n)} saídas = ${n0(fim)} no fim. `:''}${med&&F.sai?`Taxa de rotação (saídas ÷ pessoal médio): <b>${rcP(F.sai.n/med)}</b>. `:''}${!F.pri?'Admissões: carregue também a folha do primeiro mês. ':''}${!F.ult?'Saídas e pessoal atual: carregue também a folha do último mês. ':''}Admissões e saídas identificadas pela presença de cada funcionário nas folhas do primeiro e do último mês.</p>`; }
+  const ABC=F.abc||[['venc','Vencimentos'],['alim','Subsídio de alimentação'],['hext','Horas extraordinárias'],['sfer','Subsídio de férias'],['snat','Subsídio de Natal'],['oab','Outros abonos']]; const LB={}; ABC.forEach(([k,l])=>LB[k]=l); const ab=ABC.map(x=>x[0]).filter(k=>Math.abs(T[k]||0)>0.005); const temEnc=T.etot!=null;
+  h+=`<table style="margin-top:3mm"><thead><tr><th>Remunerações processadas (folha)</th><th>Valor</th><th>% dos abonos</th></tr></thead><tbody>${ab.map(k=>`<tr><td>${esc(LB[k])}</td><td>${rcE(T[k])}</td><td>${rcP(T.tab?T[k]/T.tab:null)}</td></tr>`).join('')}<tr class="t"><td>Total de abonos</td><td>${rcE(T.tab)}</td><td>100,0%</td></tr>${T.falt?`<tr><td>${esc(F.faltLbl||'Faltas descontadas')}</td><td>−${rcE(T.falt)}</td><td>${rcP(T.tab?T.falt/T.tab:null)}</td></tr><tr class="t"><td>Remunerações efetivas (abonos − faltas)</td><td>${rcE(T.tab-T.falt)}</td><td></td></tr>`:''}${temEnc?`<tr><td>Encargos da entidade — Segurança Social</td><td>${rcE(T.ess)}</td><td>${rcP(T.tab-T.falt?T.ess/(T.tab-T.falt):null)} das remunerações efetivas</td></tr>`:''}${T.irs!=null?`<tr><td>Retenções de IRS dos trabalhadores</td><td>${rcE(T.irs)}</td><td></td></tr><tr><td>Segurança Social dos trabalhadores (descontos)</td><td>${rcE(T.ss)}</td><td></td></tr><tr class="t"><td>Valor líquido</td><td>${rcE(T.liq)}</td><td></td></tr>`:''}${T.eout?`<tr><td>Outros encargos</td><td>${rcE(T.eout)}</td><td></td></tr>`:''}</tbody></table>`;
+  if(SA){ const rem=r2((SA.o['631']||0)+(SA.o['632']||0)), enc=r2(SA.o['635']||0); const efe=r2(T.tab-T.falt);
+    const L=[['Remunerações (631 + 632) vs abonos da folha',rem,Math.abs(rem-efe)<=1?efe:T.tab,Math.abs(rem-efe)<=1?'abonos − faltas':'total de abonos'],['Encargos sobre remunerações (635) vs encargos da folha',enc,T.etot,'total de encargos']].filter(x=>x[2]!=null);
+    const mesmo=F.ate===to;
+    h+=`<table style="margin-top:3mm"><thead><tr><th>Conciliação folha × contabilidade</th><th>Contabilidade</th><th>Folha</th><th>Diferença</th><th></th></tr></thead><tbody>${L.map(([l,c,f,b])=>{ const d=r2(c-f); return `<tr><td>${l}<div style="font-size:7.5pt">folha: ${b}</div></td><td>${rcE(c)}</td><td>${rcE(f)}</td><td>${rcE(d)}</td><td>${Math.abs(d)<=1?'✓':(Math.abs(d)<=Math.max(1,Math.abs(f))*0.03?'≈':'ⓘ')}</td></tr>`; }).join('')}</tbody></table>
+    <p class="lead">${mesmo?'':`⚠ A folha (até ${esc(GL_MES[(F.ate||1)-1])}) e a análise (até ${esc(GL_MES[to-1])}) não terminam no mesmo mês: a conciliação não é comparável. `}${temEnc?'':'A folha não traz os encargos da entidade (TSU), por isso a conta 635 não é conciliada aqui. '}Diferenças normais: estimativa de férias e subsídio de férias a pagar no ano seguinte (acréscimo de gastos), órgãos sociais processados fora da folha, Fundo de Compensação do Trabalho, seguros e outros gastos na conta 63 que não passam pela folha.</p>`; }
+  if(F.rel!==false){ const loc=ffLocalGet(ap); if(loc&&loc.pes&&loc.pes.length) h+=`<h3 class="st">Relação nominal do pessoal · ${esc(per)}</h3><table><thead><tr><th>N.º</th><th>Nome</th><th>Género</th><th>Situação no período</th></tr></thead><tbody>${loc.pes.map(p=>`<tr><td>${esc(p.c)}</td><td>${esc(p.n)}</td><td>${p.g==='M'?'Mulher':'Homem'}</td><td>${esc(ffSit(p))}</td></tr>`).join('')}</tbody></table>`;
+    else h+=`<p class="lead">A relação nominal só é impressa no computador onde a folha de férias foi carregada (os nomes não são guardados na nuvem).</p>`; }
+  return h; }
 </script>
 </body>
 </html>
