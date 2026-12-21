@@ -766,7 +766,7 @@ const FIREBASE_CONFIG = {
   messagingSenderId: "11672772536",
   appId: "1:11672772536:web:a31cbf0dc84dc75cfe794d"
 };
-const APP_VERSION='1.37.4';
+const APP_VERSION='1.38.0';
 /* Conta do gabinete (administradora da plataforma). Tem de ser igual ao email nas regras do Firestore. */
 const ADMIN_EMAIL = 'dafilgest.sistemas@gmail.com';
 const PRESET_ADMIN = { gabinete:'Dafilgest — Gabinete de Contabilidade, Unipessoal, Lda.', responsavel:'Rui Gonçalves', titulo:'Contabilista Certificado — Inscrito na OCC 46003', operadores:['Rui','Beatriz','Filipa'] };
@@ -7110,8 +7110,8 @@ const COR_CAT=[
 const corCat=k=>COR_CAT.find(c=>c[0]===k);
 const _apRows130=apRows; apRows=function(list,kind){ if(kind!=='cor') return _apRows130.apply(this,arguments); const ap=S.ap;
   return list.map((x,i)=>{ const c=x.cat?corCat(x.cat):null; const sg=c&&c[4]?apSug(ap,c[4],c[5],c[6]):[]; const tot=r2(sg.reduce((s,y)=>s+y.v,0));
-    const grp=t=>COR_CAT.filter(k=>k[1]===t).map(([k,tp,l,ref])=>`<option value="${k}" ${x.cat===k?'selected':''}>${esc(l)}${ref?' — '+esc(ref):''}</option>`).join('');
-    return `<div style="margin:0 0 10px;padding:10px 12px;border:1px solid var(--line2);border-radius:12px"><div class="toolbar" style="margin:0 0 6px"><select class="inp grow" data-corcat="${i}"><option value="">Escolher a correção…</option><optgroup label="Acrescer ao resultado (+)">${grp('acrescimo')}</optgroup><optgroup label="Deduzir ao resultado (−)">${grp('deducao')}</optgroup></select></div>
+
+    return `<div style="margin:0 0 10px;padding:10px 12px;border:1px solid var(--line2);border-radius:12px"><div class="toolbar" style="margin:0 0 6px"><select class="inp grow" data-corcat="${i}"><option value="">Escolher a correção (campo do quadro 07 da Modelo 22)…</option>${corGrupos(x.cat)}</select>${c&&c[7]?`<span class="badge b-info" style="white-space:nowrap">Q07 · campo ${esc(c[7])}</span>`:''}</div>
      <div class="toolbar" style="margin:0"><select class="inp" data-ap="correcoes.${i}.tipo"><option value="acrescimo" ${x.tipo==='acrescimo'?'selected':''}>Acréscimo (+)</option><option value="deducao" ${x.tipo==='deducao'?'selected':''}>Dedução (−)</option></select><input class="inp grow" data-ap="correcoes.${i}.desc" type="text" value="${esc(x.desc||'')}" placeholder="Descrição"><input class="inp" style="width:160px" data-ap="correcoes.${i}.valor" type="number" step="0.01" value="${x.valor||''}" placeholder="Valor €"><button class="btn sm danger" data-rm="correcoes.${i}">${ico('x')}</button></div>
      ${sg.length?`<div class="hint" style="margin-top:6px">${ico('eye')} No balancete: ${sg.slice(0,4).map(y=>`<b class="mono">${esc(y.conta)}</b> ${esc(y.desc)} ${eur(y.v)}`).join(' · ')}${sg.length>4?` · +${sg.length-4}`:''} — total <b>${eur(tot)}</b> <button class="btn sm" data-corusa="${i}" data-v="${tot}">Usar ${eur(tot)}</button>${x.cat==='don'?' <span class="st-warn">(só a parte acima do limite é acréscimo)</span>':''}</div>`:''}</div>`; }).join(''); };
 const _apTabCorr130=apTabCorr; apTabCorr=function(el){ _apTabCorr130.apply(this,arguments); const ap=S.ap;
@@ -7704,7 +7704,7 @@ function rcRatios(X){ const {Bl,D,r}=X, b=Bl.v, vn=D.vnd||0, to=X.to, fa=12/to, 
   const f=X.f; if(f&&typeof bdpKey==='function'){ try{ const B=BDP[bdpKey(f.cae)]; const E={af:dv(CP,AT),lg:dv(AC,PC),rlv:dv(RL,vn),roe:CP>0?RL*fa/CP:null,rot:dv(vn*fa,AT),pmr:vn>0?b.cli/vn*dias:null,pmp:(D.cmv+D.fse)>0?b.forn/(D.cmv+D.fse)*dias:null};
     h+=`<h3 class="st">Comparação com o setor · ${esc(B.n)}</h3><table><thead><tr><th>Indicador</th><th>Empresa</th><th>Setor</th><th>Posição</th></tr></thead><tbody>${BDP_IND.filter(([id])=>B[id]!=null).map(([id,l,t,dir])=>{ const e=E[id], s=B[id]; let p='—'; if(e!=null&&dir){ const rel=dir>0?e/s:s/e; p=rel>=1.1?'<span class="bd" style="background:#14532D">acima</span>':rel>=0.9?'<span class="bd" style="background:#2C4670">em linha</span>':'<span class="bd" style="background:#92400E">abaixo</span>'; } return `<tr><td>${l}</td><td><b>${bdpFmt(e,t)}</b></td><td>${bdpFmt(s,t)}</td><td>${p}</td></tr>`; }).join('')}</tbody></table><p class="lead">${esc(BDP_FONTE||'Banco de Portugal — Central de Balanços')}. Prazos do setor sem IVA; os da empresa também foram calculados sem IVA para a comparação.</p>`; }catch(e){} }
   return {html:h,L}; }
-function rcFiscal(X){ const {r,ap}=X; const L=[['Resultado contabilístico (antes de impostos)',r.resultadoContabilistico,1]]; for(const c of r.correcoes) L.push([(c.tipo==='acrescimo'?'+ ':'− ')+(c.desc||'(sem descrição)'),c.tipo==='acrescimo'?c.valor:-c.valor]);
+function rcFiscal(X){ const {r,ap}=X; const L=[['Resultado contabilístico (antes de impostos)',r.resultadoContabilistico,1]]; for(const c of r.correcoes){ const cc=c.cat||((ap.correcoes||[]).find(z=>z&&z.tipo===c.tipo&&(z.desc||'')===(c.desc||'')&&Math.abs((+z.valor||0)-(+c.valor||0))<0.005)||{}).cat; const k=cc?corCat(cc):null; L.push([(c.tipo==='acrescimo'?'+ ':'− ')+(c.desc||'(sem descrição)')+(k&&k[7]?` (campo ${k[7]})`:''),c.tipo==='acrescimo'?c.valor:-c.valor]); }
   L.push(['Lucro tributável / prejuízo fiscal',r.lucroTributavel,1],['− Dedução de prejuízos fiscais',-r.dedPrej.deduzido],['Matéria coletável',r.materiaColetavel,1],['IRC (coleta)',r.irc]); if(r.dedColeta) L.push(['− Benefícios fiscais à coleta',-r.dedColeta]);
   L.push(['Derrama municipal',r.derramaMunicipal],['Derrama estadual',r.derramaEstadual],['Tributações autónomas',r.totalAutonomas],['Total estimado de imposto',r.totalImposto,1]);
   let h=`<table><thead><tr><th>Apuramento do IRC (Modelo 22 estimado)</th><th>Valor</th></tr></thead><tbody>${L.map(x=>`<tr class="${x[2]?'t':''}"><td>${esc(x[0])}</td><td>${rcE(x[1])}</td></tr>`).join('')}</tbody></table>`;
@@ -8225,6 +8225,120 @@ const _ppcLiq1372=ppcLiquido; ppcLiquido=function(ap,r){ const P=ap.ppc||{}; if(
    nunca são trazidos do balancete/SAF-T (podem estar errados ou acumulados). */
 const _ppcLerEf1373=ppcLerEfetuados; ppcLerEfetuados=async function(ap){ const P=await _ppcLerEf1373.apply(this,arguments); try{ if(P){ if(P.efPpcM!==1) P.efPpc=0; if(P.efPacM!==1) P.efPac=0; if(P.efLidos){ P.efLidos.ppc=0; P.efLidos.pac=0; } } }catch(e){} return P; };
 const _ppcLiq1373=ppcLiquido; ppcLiquido=function(ap,r){ const P=ap.ppc||{}; if(P.efPpcM!==1) P.efPpc=0; if(P.efPacM!==1) P.efPac=0; return _ppcLiq1373.apply(this,arguments); };
+
+/* =========================================================================
+   1.38 — CORREÇÕES FISCAIS = QUADRO 07 DA MODELO 22 (lista completa)
+   Fonte: Guia «Essencial IRC 2026» (OCC) — todos os campos do quadro 07, com o
+   campo, o sentido (acrescer/deduzir) e a norma. As mais usadas aparecem primeiro.
+   As análises antigas mantêm as suas correções (os códigos antigos continuam válidos).
+   ========================================================================= */
+const Q07=[["702", "acrescimo", "Variações patrimoniais positivas não refletidas no resultado líquido e quota-parte de subsídios de ativos não depreciáveis", "art.ºs 21.º e 22.º", true],
+["703", "acrescimo", "Variações patrimoniais positivas — regime transitório", "art.º 5.º do DL 159/2009", false],
+["704", "deducao", "Variações patrimoniais negativas não refletidas no resultado líquido do período", "art.º 24.º", true],
+["705", "deducao", "Variações patrimoniais negativas — regime transitório", "art.º 5.º do DL 159/2009", false],
+["706", "acrescimo", "Alteração do regime fiscal dos contratos de construção (correção positiva)", "", false],
+["709", "acrescimo", "Matéria coletável / lucro tributável imputado por sociedades transparentes, ACE ou AEIE", "art.º 6.º", false],
+["710", "acrescimo", "Correções relativas a períodos de tributação anteriores", "art.º 18.º, n.º 2", true],
+["711", "acrescimo", "Vendas e prestações de serviços com pagamento diferido: Diferença entre a quantia nominal da contraprestação e o justo valor", "art.º 18.º, n.º 5", false],
+["712", "acrescimo", "Anulação dos efeitos do método da equivalência patrimonial e do método de consolidação proporcional no caso de empreendimentos conjuntos que sejam sujeitos passivos de IRC", "art.º 18.º, n.º 8", false],
+["713", "acrescimo", "Ajustamentos não dedutíveis decorrentes da aplicação do justo valor", "art.º 18.º, n.º 9", true],
+["714", "acrescimo", "Pagamentos com base em ações", "art.º 18.º, n.º 11", false],
+["715", "acrescimo", "Gastos de benefícios de cessação de emprego, benefícios de reforma e outros benefícios pós emprego ou a longo prazo dos empregados", "art.º 18.º, n.º 12", false],
+["716", "acrescimo", "Despesas não documentadas", "art.º 23.º-A, n.º 1, al. b)", true],
+["717", "acrescimo", "Gastos suportados com a transmissão onerosa de partes de capital", "ex-art.º 23.º, n.ºs 3 a 5", false],
+["718", "acrescimo", "Perdas por imparidade em inventários para além dos limites legais (art.º 28.º) e em créditos não fiscalmente dedutíveis ou para além dos limites legais", "art.ºs 28.º-A a 28.º-C", true],
+["719", "acrescimo", "Perdas por imparidade de ativos não correntes (art.º 31.º-B) e depreciações e amortizações (art.º 34.º, n.º 1), não aceites como gastos", "art.ºs 31.º-B e 34.º", true],
+["720", "acrescimo", "40% do aumento das depreciações dos ativos fixos tangíveis em resultado de reavaliação fiscal", "art.º 15.º, n.º 2 do D.R. 25/2009, de 14/09", false],
+["721", "acrescimo", "Provisões não dedutíveis ou para além dos limites legais", "art.ºs 19.º, n.º 4 e 39.º", true],
+["722", "acrescimo", "Créditos incobráveis não aceites como gastos", "art.º 41.º", true],
+["723", "acrescimo", "Realizações de utilidade social não dedutíveis", "art.º 43.º", true],
+["724", "acrescimo", "IRC, incluindo as tributações autónomas, e outros impostos que direta ou indiretamente incidam sobre os lucros", "art.º 23.º-A, n.º 1, al. a)", true],
+["725", "acrescimo", "Impostos diferidos", "art.º 23.º-A, n.º 1, al. a)", true],
+["726", "acrescimo", "Encargos em documentos emitidos por sujeitos passivos com NIF inexistente ou inválido ou cessados oficiosamente", "art.º 23.º-A, n.º 1", true],
+["727", "acrescimo", "Impostos, taxas e outros tributos que incidam sobre terceiros que o sujeito passivo não esteja legalmente obrigado a suportar", "art.º 23.º-A, n.º 1, al. f)", true],
+["728", "acrescimo", "Multas, coimas e demais encargos, incluindo juros compensatórios e moratórios, pela prática de infrações", "art.º 23.º-A, n.º 1, al. e)", true],
+["729", "acrescimo", "Indemnizações por eventos seguráveis", "art.º 23.º-A, n.º 1, al. g)", true],
+["730", "acrescimo", "Ajudas de custo e encargos com compensação pela deslocação em viatura própria do trabalhador", "art.º 23.º-A, n.º 1, al. h)", true],
+["731", "acrescimo", "Encargos não devidamente documentados", "art.º 23.º-A, n.º 1, al. c)", true],
+["732", "acrescimo", "Encargos com o aluguer de viaturas sem condutor", "art.º 23.º-A, n.º 1, al. i)", true],
+["733", "acrescimo", "Encargos com combustíveis", "art.º 23.º-A, n.º 1, al. j)", true],
+["734", "acrescimo", "Juros e outras formas de remuneração de suprimentos e empréstimos feitos pelos sócios à sociedade", "art.º 23.º-A, n.º 1, al. m)", true],
+["735", "acrescimo", "Gastos não dedutíveis relativos à participação nos lucros por membros dos órgãos sociais", "art.º 23.º-A, n.º 1, al. o)", false],
+["736", "acrescimo", "Menos-valias contabilísticas", "art.º 46.º", true],
+["737", "acrescimo", "50% de outras perdas relativas a partes de capital ou outras componentes do capital próprio", "ex-art.º 45.º, n.º 3, parte final", false],
+["738", "acrescimo", "Mais-valia fiscal resultante de mudanças no modelo de valorização", "art.º 46.º, n.º 5, al. b)", false],
+["739", "acrescimo", "Diferença positiva entre as mais-valias e as menos-valias fiscais SEM intenção de reinvestimento", "art.º 46.º", true],
+["740", "acrescimo", "50% da diferença positiva entre as mais-valias e as menos-valias fiscais COM intenção expressa de reinvestimento", "art.º 48.º, n.º 1", true],
+["741", "acrescimo", "Acréscimos por não reinvestimento ou pela não manutenção dos ativos na titularidade do adquirente", "art.º 48.º, n.º 6", false],
+["742", "acrescimo", "Mais-valias fiscais — regime transitório", "Lei 30-G/2000 e Lei 109-B/2001", false],
+["743", "acrescimo", "Correções relativas a instrumentos financeiros derivados", "art.º 49.º", false],
+["744", "acrescimo", "Correções relativas a preços de transferência", "art.º 63.º, n.º 8", false],
+["745", "acrescimo", "Diferença positiva entre o valor patrimonial tributário definitivo do imóvel e o valor constante do contrato", "art.º 64.º, n.º 3, al. a)", false],
+["746", "acrescimo", "Importâncias pagas ou devidas a entidades não residentes sujeitas a um regime fiscal privilegiado", "art.º 23.º-A, n.º 1, al. r) e n.º 7", false],
+["747", "acrescimo", "Imputação de rendimentos de entidades não residentes sujeitas a um regime fiscal privilegiado", "art.º 66.º", false],
+["748", "acrescimo", "Limitação à dedutibilidade de gastos de financiamento líquidos", "art.º 67.º", true],
+["749", "acrescimo", "Correções nos casos de crédito de imposto por dupla tributação jurídica internacional", "art.º 68.º, n.º 1", false],
+["750", "acrescimo", "Correções resultantes da opção pelo regime especial aplicável às fusões, cisões, entradas de ativos e permutas de partes sociais", "art.ºs 74.º, 76.º e 77.º", false],
+["751", "acrescimo", "Donativos não previstos ou além dos limites legais", "art.ºs 62.º, 62.º- A e 62.º-B do E.B.F.", true],
+["752", "acrescimo", "Outros acréscimos", "nota explicativa no processo de documentação fiscal (art.º 130.º)", true],
+["754", "deducao", "Despesas de projeção económica plurianual contabilizadas como gasto na vigência do POC e ainda não aceites fiscalmente", "regime transitório (D.R. 25/2009)", false],
+["755", "deducao", "Prejuízo fiscal imputado por ACE ou AEIE", "art.º 6.º", false],
+["756", "deducao", "Correções relativas a períodos de tributação anteriores", "art.º 18.º, n.º 2", true],
+["757", "deducao", "Vendas e prestações de serviços com pagamento diferido: rédito de juros", "art.º 18.º, n.º 5", false],
+["758", "deducao", "Anulação dos efeitos do método da equivalência patrimonial e do método de consolidação proporcional no caso de empreendimentos conjuntos que sejam sujeitos passivos de IRC", "art.º 18.º, n.º 8", false],
+["759", "deducao", "Ajustamentos não tributáveis decorrentes da aplicação do justo valor", "art.º 18.º, n.º 9", true],
+["760", "deducao", "Pagamentos com base em ações", "art.º 18.º, n.º 11", false],
+["761", "deducao", "Pagamento ou colocação à disposição dos beneficiários de benefícios de cessação de emprego, benefícios de reforma e outros benefícios pós emprego ou a longo prazo dos empregados", "art.º 18.º, n.º 12", false],
+["762", "deducao", "Reversão de perdas por imparidade tributadas", "art.ºs 28.º, n.º 3 e 28.º-A, n.º 3", true],
+["763", "deducao", "Depreciações e amortizações tributadas em períodos de tributação anteriores", "art.º 20.º do D.R. n.º 25/2009, de 14/9", true],
+["764", "deducao", "Reversão de provisões tributadas", "art.ºs 19.º, n.º 4 e 39.º, n.º 4", true],
+["765", "deducao", "Restituição de impostos não dedutíveis e excesso da estimativa para impostos", "art.º 23.º-A, n.º 1, a)", true],
+["766", "deducao", "Impostos diferidos", "art.º 23.º-A, n.º 1, al. a)", true],
+["767", "deducao", "Mais-valias contabilísticas", "art.º 46.º", true],
+["768", "deducao", "50% da menos-valia fiscal por mudança do modelo de valorização e 50% da diferença negativa entre mais e menos-valias fiscais de partes de capital", "art.º 46.º, n.º 5, b)", false],
+["769", "deducao", "Diferença negativa entre as mais-valias e as menos-valias fiscais", "art.º 46.º", true],
+["770", "deducao", "Correções relativas a instrumentos financeiros derivados", "art.º 49.º", false],
+["771", "deducao", "Eliminação da dupla tributação económica de lucros e reservas distribuídos", "art.ºs 51.º e 51.º-D", true],
+["772", "deducao", "Correção pelo adquirente do imóvel que adota o VPT definitivo na transmissão", "art.º 64.º, n.º 3, b)", false],
+["773", "deducao", "Correções resultantes da opção pelo regime especial aplicável às fusões, cisões, entradas de ativos e permuta de partes sociais", "art.ºs 74.º, 76.º e 77.º", false],
+["774", "deducao", "Benefícios fiscais", "EBF — discriminar no quadro 04 do anexo D", true],
+["775", "deducao", "Outras deduções", "nota explicativa no processo de documentação fiscal (art.º 130.º)", true],
+["779", "acrescimo", "Encargos financeiros não dedutíveis", "ex-art.º 32.º, n.º 2 do EBF", false],
+["780", "acrescimo", "Contribuição sobre o setor bancário", "art.º 23.º-A, n.º 1, al. p)", false],
+["781", "deducao", "Perdas por imparidade tributadas em períodos de tributação anteriores", "", false],
+["782", "acrescimo", "Gastos referentes a inventários e a fornecimentos e serviços externos com pagamento diferido: gastos de juros", "art.º 18.º, n.º 5", false],
+["783", "acrescimo", "Despesas ilícitas", "art.º 23.º-A, n.º 1, al. d)", false],
+["784", "acrescimo", "Encargos relativos a barcos de recreio e aeronaves de passageiros", "art.º 23.º-A, n.º 1, al. k)", false],
+["785", "acrescimo", "Contribuição extraordinária sobre o setor energético", "art.º 23.º-A, n.º 1, al. q)", false],
+["786", "acrescimo", "Outras perdas relativas a instrumentos de capital próprio e gastos suportados com a transmissão onerosa de instrumentos de capital próprio de entidades não residentes sujeitas a um regime fiscal privilegiado", "art.º 23.º-A, n.ºs 2 e 3", false],
+["787", "acrescimo", "Prejuízos de estabelecimentos estáveis situados fora do território português", "art.º 54.º-A", false],
+["788", "acrescimo", "Correções nos casos de crédito de imposto por dupla tributação económica internacional", "art.º 68.º, n.º 3", false],
+["789", "acrescimo", "Transferência de residência, afetação a estabelecimento estável fora de Portugal ou cessação: saldo positivo (elementos transferidos para outro Estado-membro da UE/EEE)", "art.ºs 83.º e 84.º", false],
+["790", "acrescimo", "Transferência de residência, afetação a estabelecimento estável fora de Portugal ou cessação: saldo positivo (elementos transferidos para fora da UE/EEE)", "art.ºs 83.º e 84.º", false],
+["791", "deducao", "Gastos referentes a inventários e a fornecimentos e serviços externos com pagamento diferido: diferença entre a quantia nominal da contraprestação e o justo valor", "art.º 18.º, n.º 5", false],
+["792", "deducao", "Gasto fiscal relativo a ativos intangíveis, propriedades de investimento e ativos biológicos não consumíveis", "art.º 45.º-A", false],
+["793", "deducao", "50% dos rendimentos de patentes e outros direitos de propriedade industrial", "art.º 50.º-A", false],
+["794", "deducao", "Lucros de estabelecimentos estáveis situados fora do território português", "art.º 54.º-A", false],
+["795", "deducao", "Reporte dos gastos de financiamento líquidos de períodos de tributação anteriores", "art.º 67.º", false],
+["796", "deducao", "Transferência de residência, afetação a estabelecimento estável fora de Portugal ou cessação: saldo negativo", "art.ºs 83.º e 84.º", false],
+["797", "acrescimo", "Adicional ao Imposto Municipal sobre Imóveis", "art.º 135.º-J do Código do IMI", true],
+["798", "deducao", "Perdas por imparidade em créditos e benefícios pós-emprego ou a longo prazo de empregados", "art.º 4.º da Lei n.º 61/2014, de 26 de agosto", false],
+["799", "acrescimo", "Gastos e perdas relativos às atividades de transporte marítimo às quais é aplicável o regime especial de determinação da matéria coletável", "art.º 6.º do Anexo ao Decreto-Lei n.º 92/2018, de 13 de novembro", false],
+["800", "deducao", "Réditos e rendimentos relativos às atividades de transporte marítimo às quais é aplicável o regime especial de determinação da matéria coletável", "art.º 6.º do Anexo ao Decreto-Lei n.º 92/2018, de 13 de novembro", false],
+["801", "acrescimo", "Aumento das depreciações resultantes das reavaliações do DL 66/2016", "art.º 8.º do DL 66/2016", false],
+["802", "acrescimo", "Contribuição extraordinária sobre a indústria farmacêutica", "art.º 23.º-A, n.º 1, al. S)", false],
+["803", "acrescimo", "Assimetrias híbridas e assimetrias de residência fiscal", "art.ºs 68.º-B, n.º 1 e 68.º- D, n.º 1", false],
+["804", "acrescimo", "Contribuições de solidariedade temporária sobre os setores da energia e da distribuição alimentar", "art.º 16.º da Lei n.º 24-B/2022, de 30 de dezembro", false],
+["805", "acrescimo", "Variações positivas na mensuração de passivos de contratos de seguros e do justo valor dos ativos afetos, refletidas em capitais próprios", "art.º 50.º, n.ºs 1 e 4", false],
+["806", "deducao", "Variações negativas na mensuração de passivos de contratos de seguros e do justo valor dos ativos afetos, refletidas em capitais próprios", "art.º 50.º, n.ºs 1 e 4", false]];
+const COR_CAMPO={mul:'728',ta:'724',dnd:'716',don:'751',dep:'719',imp:'718/721',ajc:'730',cpa:'710',mvc:'736',mvf:'739/740',fin:'748',oac:'752',mva:'767',dup:'771',ice:'774',emp:'774',rev:'762/764',cpd:'756',ode:'775'};
+const COR_OCULTO=new Set(['imp','mvf','rev']); // substituídos por campos exatos; só aparecem se já estiverem escolhidos
+(function(){ const tem=new Set(); for(const c of COR_CAT){ c[7]=COR_CAMPO[c[0]]||''; c[8]=true; if(c[7]&&!c[7].includes('/')) tem.add(c[7]); }
+  for(const [cp,tp,l,ref,fq] of Q07){ if(tem.has(cp)) continue; COR_CAT.push(['q'+cp,tp,l,ref,null,undefined,undefined,cp,fq]); } })();
+const corOpt=(k,sel)=>{ const c=corCat(k); return `<option value="${c[0]}" ${sel?'selected':''}>${c[7]?'Campo '+c[7]+' · ':''}${esc(c[2])}${c[3]?' — '+esc(c[3]):''}</option>`; };
+function corGrupos(sel){ const ord=(a,b)=>(parseInt(a[7])||999)-(parseInt(b[7])||999)||String(a[0]).localeCompare(String(b[0]));
+  const L=COR_CAT.filter(c=>!COR_OCULTO.has(c[0])||c[0]===sel); const g=(t,f)=>L.filter(c=>c[1]===t&&!!c[8]===f).sort(ord).map(c=>corOpt(c[0],c[0]===sel)).join('');
+  return `<optgroup label="Acrescer ao resultado (+) · mais usadas">${g('acrescimo',true)}</optgroup><optgroup label="Acrescer (+) · restantes campos do quadro 07">${g('acrescimo',false)}</optgroup><optgroup label="Deduzir ao resultado (−) · mais usadas">${g('deducao',true)}</optgroup><optgroup label="Deduzir (−) · restantes campos do quadro 07">${g('deducao',false)}</optgroup>`; }
 </script>
 </body>
 </html>
