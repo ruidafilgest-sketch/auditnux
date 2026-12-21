@@ -766,7 +766,7 @@ const FIREBASE_CONFIG = {
   messagingSenderId: "11672772536",
   appId: "1:11672772536:web:a31cbf0dc84dc75cfe794d"
 };
-const APP_VERSION='1.36.4';
+const APP_VERSION='1.37.0';
 /* Conta do gabinete (administradora da plataforma). Tem de ser igual ao email nas regras do Firestore. */
 const ADMIN_EMAIL = 'dafilgest.sistemas@gmail.com';
 const PRESET_ADMIN = { gabinete:'Dafilgest — Gabinete de Contabilidade, Unipessoal, Lda.', responsavel:'Rui Gonçalves', titulo:'Contabilista Certificado — Inscrito na OCC 46003', operadores:['Rui','Beatriz','Filipa'] };
@@ -8136,6 +8136,82 @@ function rcFolha(X,SA){ const {ap,to}=X; const F=ap.folha; if(!F||!F.tot||String
   if(F.rel!==false){ const loc=ffLocalGet(ap); if(loc&&loc.pes&&loc.pes.length) h+=`<h3 class="st">Relação nominal do pessoal · ${esc(per)}</h3><table><thead><tr><th>N.º</th><th>Nome</th><th>Género</th><th>Situação no período</th></tr></thead><tbody>${loc.pes.map(p=>`<tr><td>${esc(p.c)}</td><td>${esc(p.n)}</td><td>${p.g==='M'?'Mulher':'Homem'}</td><td>${esc(ffSit(p))}</td></tr>`).join('')}</tbody></table>`;
     else h+=`<p class="lead">A relação nominal só é impressa no computador onde a folha de férias foi carregada (os nomes não são guardados na nuvem).</p>`; }
   return h; }
+
+/* =========================================================================
+   1.37 — ANÁLISES SIMPLES: uma por empresa e por ano
+   · Guardar substitui a análise anterior da mesma empresa e do mesmo ano
+     (as cópias «fixadas» nunca são substituídas nem apagadas).
+   · «Fixar cópia» guarda uma fotografia da análise (ex.: a entregue numa reunião).
+   · Ao escolher outro mês, os pressupostos que se mantêm vêm da última análise
+     guardada; existências e depreciações ficam assinaladas para rever.
+   · Lista agrupada por empresa e botão «Arrumar análises» (com confirmação).
+   ========================================================================= */
+const apKeyEmp=m=>String(m.nif||'')||apSlug(m.empresa||'');
+const apAnoDe=m=>String(m.ano||String(m.data||'').slice(0,4));
+async function apDelRaw(id){ if(S.cloud.on){ await wsCol('apuramentos').doc(id).delete(); await wsCol('apuramentosIdx').doc(id).delete(); }
+  else { const all=lsGet(apLsKey(),{idx:{},data:{}}); delete all.idx[id]; delete all.data[id]; try{ localStorage.setItem(apLsKey(),JSON.stringify(all)); }catch(e){} } }
+async function apLerRaw(id){ try{ if(S.cloud.on){ const d=await wsCol('apuramentos').doc(id).get(); return d.exists?fsDec(d.data()):null; } return (lsGet(apLsKey(),{data:{}}).data||{})[id]||null; }catch(e){ return null; } }
+// outras análises de trabalho (não fixadas) da mesma empresa e ano
+async function apIrmas(ap){ let L=[]; try{ L=await apList(); }catch(e){ return []; } const k=apKeyEmp(ap), a=String(ap.ano), id=apId(ap);
+  return L.filter(m=>!m.fixa&&m.id!==id&&apKeyEmp(m)===k&&apAnoDe(m)===a); }
+
+const _apSave137=apSave; apSave=async function(silent){ const ap=S.ap; if(!ap||!ap.accounts||!ap.accounts.length||!ap.empresa) return _apSave137.apply(this,arguments);
+  const ir=await apIrmas(ap); const novas=ir.filter(m=>String(m.data||'')>String(ap.data||''));
+  if(novas.length&&!confirm(`Já existe uma análise mais recente desta empresa (${novas.map(m=>apDataPT(m.data)).join(', ')}).\nAo guardar esta análise de ${apDataPT(ap.data)}, a mais recente é substituída.\n\nSe quer manter as duas, cancele e use «Fixar cópia» na mais recente.\n\nContinuar?`)) return false;
+  const ok=await _apSave137.apply(this,arguments); if(!ok) return ok;
+  try{ if(S.ap&&S.ap._herdou) delete S.ap._herdou; const hb=$('#apHerd'); if(hb) hb.remove(); }catch(e){}
+  const apag=[]; for(const m of ir){ try{ await apDelRaw(m.id); apag.push(m); }catch(e){ console.error(e); } }
+  if(apag.length) toast(`${ico('check')} Substituída a análise anterior de ${apag.map(m=>apDataPT(m.data)).join(', ')} — fica só a de ${apDataPT(ap.data)}.`,'ok');
+  return ok; };
+
+async function apFixar(){ const ap=S.ap; if(!ap||!ap.accounts.length) return toast('Abra primeiro uma análise.','err'); if(!ap.empresa) return toast('Indique o nome da empresa.','err');
+  const nota=prompt(`Fixar uma cópia desta análise (${ap.empresa} · ${apDataPT(ap.data)}).\nA cópia fixada nunca é substituída nem apagada automaticamente.\n\nNota (opcional, ex.: «Reunião com o cliente» ou «Fecho do 3.º trimestre»):`,'');
+  if(nota===null) return; const quando=new Date().toISOString(); const id=`${apId(ap)}__fix_${quando.replace(/[^0-9]/g,'').slice(0,14)}`; const st=apSerialize(ap); st.fixa=true; st.fixaNota=nota||''; const r=apCalc(ap);
+  const meta={id,empresa:ap.empresa,nif:ap.nif||'',data:ap.data,ano:ap.ano,fonte:ap.src?ap.src.label:'',guardadoEm:st.guardadoEm,operador:S.oper||'',rc:r2(r.resultadoContabilistico),imposto:r2(r.totalImposto),rl:r2(r.resultadoLiquidoFinal),fixa:true,fixaNota:nota||''};
+  try{ if(S.cloud.on){ await wsCol('apuramentos').doc(id).set(fsEnc(st)); await wsCol('apuramentosIdx').doc(id).set(meta); }
+    else { const all=lsGet(apLsKey(),{idx:{},data:{}}); all.idx[id]=meta; all.data[id]=st; localStorage.setItem(apLsKey(),JSON.stringify(all)); }
+    toast(`${ico('lock')} Cópia fixada — ${esc(ap.empresa)} a ${apDataPT(ap.data)}${nota?' · '+esc(nota):''}`,'ok'); }
+  catch(e){ toast('Não foi possível fixar: '+esc(e.message),'err'); } }
+
+// ao abrir outro mês sem análise aberta da mesma empresa/ano: trazer os pressupostos que se mantêm
+const _apFromSaft137=apFromSaft; apFromSaft=async function(nif,ano,to,enc,keep){ const same=keep&&S.ap&&S.ap.nif===nif&&String(S.ap.ano)===String(ano);
+  const ap=await _apFromSaft137.apply(this,arguments); if(!ap||same) return ap;
+  try{ let L=[]; try{ L=await apList(); }catch(e){} const M=L.filter(m=>!m.fixa&&String(m.nif||'')===String(nif)&&apAnoDe(m)===String(ano)).sort((a,b)=>String(b.data).localeCompare(String(a.data)))[0];
+    if(!M||M.data===ap.data) return ap; const st=await apLerRaw(M.id); if(!st) return ap; const v=apRestore(st);
+    Object.assign(ap.parametros,v.parametros||{}); const tem=a=>Array.isArray(a)&&a.some(x=>x&&((+x.valor||0)||(+x.base||0)||x.desc));
+    if(tem(v.correcoes)) ap.correcoes=JSON.parse(JSON.stringify(v.correcoes)); if(tem(v.autonomas)) ap.autonomas=JSON.parse(JSON.stringify(v.autonomas));
+    if(Array.isArray(v.prejuizos)&&v.prejuizos.some(p=>(+p.valor||0)>0)) ap.prejuizos=JSON.parse(JSON.stringify(v.prejuizos));
+    if(st.finCorr&&typeof st.finCorr==='object') ap.finCorr=Object.assign({},st.finCorr); if(st.ppc) ap.ppc=JSON.parse(JSON.stringify(st.ppc));
+    Object.defineProperty(ap,'_herdou',{value:{data:M.data},enumerable:false,configurable:true}); }
+  catch(e){ console.error(e); } return ap; };
+
+// barra das Demonstrações: «Fixar cópia» e aviso de pressupostos trazidos
+const _renAp137=RENDER.apuramento; RENDER.apuramento=async function(){ const r=await _renAp137.apply(this,arguments);
+  try{ const bar=$('#v-apuramento .pbar'); const ls=bar&&$('#apLs',bar); if(ls&&!$('#apFix',bar)&&S.ap.accounts.length){ ls.insertAdjacentHTML('afterend',`<button class="btn sm" id="apFix" title="Guardar uma cópia que nunca é substituída (ex.: a análise entregue numa reunião)">${ico('lock')} Fixar cópia</button>`); $('#apFix',bar).onclick=apFixar; }
+    const H=S.ap&&S.ap._herdou; if(H&&bar&&!$('#apHerd',bar)) bar.insertAdjacentHTML('beforeend',`<div id="apHerd" class="hint" style="margin-top:8px;border-left:3px solid #C9A227;padding-left:8px">${ico('alert')} Pressupostos trazidos da análise de <b>${esc(apDataPT(H.data))}</b> (correções, tributações autónomas, prejuízos, pagamentos por conta, financiamentos, taxas). <b>Reveja as existências e as depreciações</b> para ${esc(apDataPT(S.ap.data))} e clique em Guardar — a análise de ${esc(apDataPT(H.data))} é substituída por esta.</div>`); }
+  catch(e){ console.error(e); } return r; };
+
+// lista agrupada por empresa + arrumar
+apPanel=async function(){ modal(`${ico('layers')} Análises guardadas`,`<p class="hint" style="margin-top:0">Fica uma análise por empresa e por ano (a mais recente). As <b>cópias fixadas</b> ${ico('lock')} nunca são substituídas nem apagadas automaticamente.</p><div id="apL"><div class="empty">A carregar…</div></div>`,`<button class="btn" id="apMig">${ico('upload')} Importar do Motor antigo</button><button class="btn" id="apArr">${ico('wrench')} Arrumar análises</button><span class="sp"></span><button class="btn pri" onclick="closeModal()">Fechar</button>`);
+  $('#apMig').onclick=apMigrar; $('#apArr').onclick=apArrumar;
+  let L=[]; try{ L=await apList(); }catch(e){ $('#apL').innerHTML=`<div class="empty">${esc(e.message)}</div>`; return; }
+  if(!L.length){ $('#apL').innerHTML='<div class="empty">Ainda não há análises guardadas. Prepare um apuramento e clique em Guardar.</div>'; return; }
+  const grp={}; for(const m of L){ const k=apKeyEmp(m); (grp[k]=grp[k]||[]).push(m); }
+  const rows=[]; for(const k of Object.keys(grp)){ const g=grp[k].sort((a,b)=>(a.fixa?1:0)-(b.fixa?1:0)||String(b.data).localeCompare(String(a.data))||String(b.guardadoEm).localeCompare(String(a.guardadoEm))); const atual={}; for(const m of g){ if(m.fixa) continue; const a=apAnoDe(m); const c=atual[a]; if(!c||String(m.data)>String(c.data)||(m.data===c.data&&String(m.guardadoEm)>String(c.guardadoEm))) atual[a]=m; }
+    g.forEach((m,i)=>rows.push({...m,_g:g[0].empresa,_ult:g[0].guardadoEm,_i:i,_dup:!m.fixa&&atual[apAnoDe(m)]!==m})); }
+  rows.sort((a,b)=>String(b._ult||'').localeCompare(String(a._ult||''))||String(a._g).localeCompare(String(b._g))||a._i-b._i);
+  table($('#apL'),{size:80,rows,cols:[{k:'empresa',l:'Empresa',html:x=>x._i?`<span class="hint" style="padding-left:14px">↳ ${esc(x.empresa)}</span>`:`<b>${esc(x.empresa)}</b>`},{k:'data',l:'Data de referência',f:v=>apDataPT(v)},{k:'_t',l:'Tipo',html:x=>x.fixa?`${ico('lock')} Fixada${x.fixaNota?' · '+esc(x.fixaNota):''}`:x._dup?`<span class="st-warn">Anterior — «Arrumar» remove</span>`:'Atual'},{k:'rc',l:'Resultado contab.',num:1,f:v=>v==null?'':n2(v)},{k:'imposto',l:'Imposto',num:1,f:v=>v==null?'':n2(v)},{k:'guardadoEm',l:'Guardado',f:v=>v?new Date(v).toLocaleString('pt-PT'):''},
+    {k:'_',l:'',html:x=>`<button class="btn sm danger" data-apdel="${esc(x.id)}">${ico('trash')}</button>`}],onRow:x=>apOpen(x.id),after:t=>$$('[data-apdel]',t).forEach(b=>b.onclick=e=>{ e.stopPropagation(); apDel(b.dataset.apdel); })}); };
+
+async function apArrumar(){ let L=[]; try{ L=await apList(); }catch(e){ return toast(esc(e.message),'err'); }
+  const grp={}; for(const m of L){ if(m.fixa) continue; const k=apKeyEmp(m)+'|'+apAnoDe(m); (grp[k]=grp[k]||[]).push(m); }
+  const del=[]; for(const g of Object.values(grp)){ g.sort((a,b)=>String(b.data).localeCompare(String(a.data))||String(b.guardadoEm).localeCompare(String(a.guardadoEm))); del.push(...g.slice(1).map(m=>({...m,fica:g[0]}))); }
+  if(!del.length){ modal(`${ico('check')} Arrumar análises`,`<p>Está tudo arrumado: já há só uma análise por empresa e por ano (mais as cópias fixadas).</p>`,`<button class="btn pri" onclick="apPanel()">Voltar</button>`); return; }
+  modal(`${ico('wrench')} Arrumar análises`,`<p>Fica a análise mais recente de cada empresa e ano. As cópias fixadas não são tocadas. Vão ser apagadas <b>${del.length}</b> análise(s) anterior(es):</p>
+    <div style="max-height:46vh;overflow:auto;border:1px solid var(--line2);border-radius:10px"><table class="tbl" style="width:100%"><thead><tr><th>Empresa</th><th>Apagar</th><th>Fica</th></tr></thead><tbody>${del.map(m=>`<tr><td>${esc(m.empresa)}</td><td>${esc(apDataPT(m.data))}</td><td>${esc(apDataPT(m.fica.data))}</td></tr>`).join('')}</tbody></table></div>
+    <p class="hint">Se quiser guardar alguma destas, feche, abra-a e use «Fixar cópia» antes de arrumar. Apagar não se pode desfazer.</p>`,
+    `<button class="btn" onclick="apPanel()">Cancelar</button><button class="btn danger" id="arOk">${ico('trash')} Apagar ${del.length} análise(s) anterior(es)</button>`);
+  $('#arOk').onclick=async()=>{ $('#arOk').disabled=true; let n=0; for(const m of del){ try{ await apDelRaw(m.id); n++; }catch(e){ console.error(e); } } toast(`${ico('check')} ${n} análise(s) anterior(es) apagada(s).`,'ok'); apPanel(); }; }
 </script>
 </body>
 </html>
