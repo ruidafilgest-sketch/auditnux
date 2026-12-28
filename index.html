@@ -766,7 +766,7 @@ const FIREBASE_CONFIG = {
   messagingSenderId: "11672772536",
   appId: "1:11672772536:web:a31cbf0dc84dc75cfe794d"
 };
-const APP_VERSION='1.40.0';
+const APP_VERSION='1.40.1';
 /* Conta do gabinete (administradora da plataforma). Tem de ser igual ao email nas regras do Firestore. */
 const ADMIN_EMAIL = 'dafilgest.sistemas@gmail.com';
 const PRESET_ADMIN = { gabinete:'Dafilgest — Gabinete de Contabilidade, Unipessoal, Lda.', responsavel:'Rui Gonçalves', titulo:'Contabilista Certificado — Inscrito na OCC 46003', operadores:['Rui','Beatriz','Filipa'] };
@@ -6894,8 +6894,8 @@ ppcDraw=function(box){ const ap=S.ap, P=ap.ppc, r=apCalc(ap), C=ppcCalc(ap,r), L
    <div class="row" style="margin-top:10px;gap:10px;align-items:center"><label class="chk"><input type="checkbox" id="ppcAn" ${P.anual?'checked':''}> Anualizar o apuramento para a limitação do 3.º pagamento</label><span class="hint">IRC estimado de ${ap.ano} para este efeito: <b>${eur(C.est)}</b>${C.fac>1?` (× 12/${C.to})`:''}</span></div>
    <div class="box" style="margin-top:10px;padding:10px 12px;border-radius:10px;background:var(--bg2)">${C.terc<C.each?`${ico('alert')} <b>${C.terc===0?'O 3.º pagamento pode não ser efetuado':'O 3.º pagamento pode ser limitado a '+eur(C.terc)}</b>: os dois primeiros (${eur(C.each*2)}) já cobrem ${C.terc===0?'todo ':'parte d'}o imposto estimado (art. 107.º CIRC). Se o imposto final ficar acima do estimado, pode haver juros compensatórios.`:`${ico('check')} Pelo imposto estimado, os três pagamentos por conta são necessários.`}</div>`}</div>
   <div class="card" style="margin-top:16px"><h3>${ico('check')} IRC a pagar ou a recuperar — ${ap.ano}</h3>
-   <p class="hint" style="margin-top:-4px">Os <b>pagamentos por conta</b> são sempre indicados à mão (o valor do balancete pode estar errado ou acumulado e nunca é usado). As retenções na fonte vêm da contabilidade de ${ap.ano} (${esc(P.efFonte||'balancete')}) — corrija se faltar algum lançamento.</p>
-   <div class="grid g3">${inp('efPpc',`Pagamentos por conta efetuados em ${ap.ano}`,P.efPpcM===1?'indicado à mão':'<b class="st-warn">por indicar — escreva o valor das guias pagas</b>')}${pacAplica(P)||P.efPacM===1?inp('efPac',`Pagamento adicional efetuado em ${ap.ano}`,P.efPacM===1?'indicado à mão':'<b class="st-warn">por indicar — escreva o valor pago</b>'):''}${inp('efRet',`Retenções na fonte suportadas em ${ap.ano}`,`conta ${esc(P.cRet)}${P.efRetM===1?' · indicado à mão':''}`)}</div>
+   <p class="hint" style="margin-top:-4px">Os <b>pagamentos por conta</b> efetuados vêm do separador <b>Pagamentos por conta</b>, onde os escreve (o valor do balancete nunca é usado). As retenções na fonte vêm da contabilidade de ${ap.ano} (${esc(P.efFonte||'balancete')}) — corrija se faltar algum lançamento.</p>
+   <div class="grid g3"><label class="fld">Pagamentos por conta efetuados em ${ap.ano}<div class="inp mono" style="max-width:170px;text-align:right;opacity:.9">${P.efPpcM===1?(+P.efPpc||0).toFixed(2).replace('.',','):'—'}</div><span class="hint" style="text-transform:none;letter-spacing:0">${P.efPpcM===1?(P.efPpcSep?'do separador Pagamentos por conta':'indicado antes nesta análise'):'<b class="st-warn">por indicar</b>'} · <a href="#" onclick="S.ppcAno=${+ap.ano};go('ppc');return false">alterar em Pagamentos por conta</a></span></label>${pacAplica(P)||P.efPacM===1?inp('efPac',`Pagamento adicional efetuado em ${ap.ano}`,P.efPacM===1?'indicado à mão':'<b class="st-warn">por indicar — escreva o valor pago</b>'):''}${inp('efRet',`Retenções na fonte suportadas em ${ap.ano}`,`conta ${esc(P.cRet)}${P.efRetM===1?' · indicado à mão':''}`)}</div>
    <div class="tbl-wrap" style="margin-top:12px;max-height:none"><table class="t"><tbody>
     <tr><td>Total estimado de imposto (IRC, derramas, tributações autónomas)</td><td class="num">${eur(L.imp)}</td></tr>
     <tr><td>− Pagamentos por conta efetuados</td><td class="num">${eur(L.ppc)}</td></tr>${L.pac?`<tr><td>− Pagamento adicional por conta efetuado</td><td class="num">${eur(L.pac)}</td></tr>`:''}<tr><td>− Retenções na fonte suportadas</td><td class="num">${eur(L.ret)}</td></tr>
@@ -7710,7 +7710,7 @@ function rcFiscal(X){ const {r,ap}=X; const L=[['Resultado contabilístico (ante
   L.push(['Derrama municipal',r.derramaMunicipal],['Derrama estadual',r.derramaEstadual],['Tributações autónomas',r.totalAutonomas],['Total estimado de imposto',r.totalImposto,1]);
   let h=`<table><thead><tr><th>Apuramento do IRC (Modelo 22 estimado)</th><th>Valor</th></tr></thead><tbody>${L.map(x=>`<tr class="${x[2]?'t':''}"><td>${esc(x[0])}</td><td>${rcE(x[1])}</td></tr>`).join('')}</tbody></table>`;
   if(r.autonomas.length) h+=`<h3 class="st">Tributações autónomas</h3><table><thead><tr><th>Categoria</th><th>Encargos</th><th>Taxa</th><th>Imposto</th></tr></thead><tbody>${r.autonomas.map(a=>`<tr><td>${esc(a.desc||'—')}</td><td>${rcE(a.base)}</td><td>${rcP(a.taxa+r.agravamento)}</td><td>${rcE(a.base*(a.taxa+r.agravamento))}</td></tr>`).join('')}</tbody></table>`;
-  if(ap.ppc&&ap.ppc.efPpc!=null){ const P=ppcLiquido(ap,r); h+=`<h3 class="st">Pagamentos por conta e IRC a pagar</h3><table><tbody><tr><td>Total estimado de imposto</td><td>${rcE(P.imp)}</td></tr><tr><td>− Pagamentos por conta efetuados${ap.ppc.efPpcM===1?'':' <i>(por indicar na análise)</i>'}</td><td>${rcE(P.ppc)}</td></tr>${P.pac?`<tr><td>− Pagamento adicional por conta</td><td>${rcE(P.pac)}</td></tr>`:''}<tr><td>− Retenções na fonte</td><td>${rcE(P.ret)}</td></tr><tr class="t"><td>${P.liq>=0?'IRC estimado a pagar':'IRC estimado a recuperar'}</td><td>${rcE(Math.abs(P.liq))}</td></tr></tbody></table>`; }
+  if(ap.ppc&&ap.ppc.efPpc!=null){ const P=ppcLiquido(ap,r); h+=`<h3 class="st">Pagamentos por conta e IRC a pagar</h3><table><tbody><tr><td>Total estimado de imposto</td><td>${rcE(P.imp)}</td></tr><tr><td>− Pagamentos por conta efetuados${ap.ppc.efPpcM===1?'':' <i>(por indicar em Pagamentos por conta)</i>'}</td><td>${rcE(P.ppc)}</td></tr>${P.pac?`<tr><td>− Pagamento adicional por conta</td><td>${rcE(P.pac)}</td></tr>`:''}<tr><td>− Retenções na fonte</td><td>${rcE(P.ret)}</td></tr><tr class="t"><td>${P.liq>=0?'IRC estimado a pagar':'IRC estimado a recuperar'}</td><td>${rcE(Math.abs(P.liq))}</td></tr></tbody></table>`; }
   if(X.Y&&X.Y.iva){ const M=[]; for(let p=1;p<=X.to;p++){ const i=X.Y.iva[p]; if(!i) continue; M.push({p,liq:+i.liq||0,ded:+i.ded||0,reg:+i.reg||0}); }
     if(M.length) h+=`<h3 class="st">IVA do ano (contabilidade)</h3><table><thead><tr><th>Mês</th><th>IVA liquidado</th><th>IVA dedutível</th><th>Regularizações</th><th>Saldo do mês</th></tr></thead><tbody>${M.map(m=>`<tr><td>${GL_MES[m.p-1]}</td><td>${rcE(m.liq)}</td><td>${rcE(m.ded)}</td><td>${rcE(m.reg)}</td><td><b>${rcE(r2(m.liq-m.ded-m.reg))}</b></td></tr>`).join('')}<tr class="t"><td>Total</td><td>${rcE(M.reduce((s,m)=>s+m.liq,0))}</td><td>${rcE(M.reduce((s,m)=>s+m.ded,0))}</td><td>${rcE(M.reduce((s,m)=>s+m.reg,0))}</td><td>${rcE(M.reduce((s,m)=>s+m.liq-m.ded-m.reg,0))}</td></tr></tbody></table><p class="lead">Saldo positivo: IVA a entregar; negativo: IVA a recuperar. Valores das contas 2432 a 2434 do SAF-T de contabilidade.</p>`; }
   return h; }
@@ -8552,7 +8552,7 @@ document.addEventListener('DOMContentLoaded',()=>{ const ref=$('.nav[data-v="apu
    ========================================================================= */
 VIEWS.ppc=['Pagamentos por conta','IRC — pagamentos por conta da carteira (arts. 104.º a 107.º CIRC)'];
 VIEWS.fecho=['Fecho de contas','Lista de verificação do encerramento, por empresa'];
-VIEWS.orcamento=['Orçamento × real','Orçamento anual por rubrica e desvios mês a mês'];
+
 // ---------- armazenamento simples (nuvem do espaço ou local) ----------
 async function kvGet(col,id){ try{ if(S.cloud.on){ const d=await wsCol(col).doc(id).get(); return d.exists?fsDec(d.data()):null; } return (lsGet('auditnux_'+col+'_'+(S.ws||'local'),{})||{})[id]||null; }catch(e){ console.error(e); return null; } }
 async function kvAll(col){ try{ if(S.cloud.on){ const s=await wsCol(col).get(); const o={}; for(const d of s.docs) o[d.id]=fsDec(d.data()); return o; } return lsGet('auditnux_'+col+'_'+(S.ws||'local'),{})||{}; }catch(e){ console.error(e); return {}; } }
@@ -8755,7 +8755,7 @@ async function fxTesouraria(){ const ap=S.ap; if(!ap||!ap.accounts.length) retur
 
 // botões nas Demonstrações
 const _renAp140=RENDER.apuramento; RENDER.apuramento=async function(){ const r=await _renAp140.apply(this,arguments);
-  try{ const bar=$('#v-apuramento .pbar'); const rc=bar&&$('#apRcf',bar); if(rc&&!$('#apDocs',bar)&&S.ap.accounts.length){ rc.insertAdjacentHTML('afterend',`<button class="btn sm gold" id="apDocs" title="Relatório de gestão, ata, carta de responsabilidade, anexo, dossier fiscal e conferência da IES e da Modelo 22">${ico('file')} Documentos do fecho</button><button class="btn sm" id="apTes" title="Previsão de tesouraria para os 3 meses seguintes">${ico('chart')} Tesouraria 3 meses</button>`); $('#apDocs',bar).onclick=fxDocumentos; $('#apTes',bar).onclick=fxTesouraria; } }catch(e){ console.error(e); } return r; };
+  try{ const bar=$('#v-apuramento .pbar'); const rc=bar&&$('#apRcf',bar); if(rc&&!$('#apDocs',bar)&&S.ap.accounts.length){ rc.insertAdjacentHTML('afterend',`<button class="btn sm gold" id="apDocs" title="Relatório de gestão, ata, carta de responsabilidade, anexo, dossier fiscal e conferência da IES e da Modelo 22">${ico('file')} Documentos do fecho</button>`); $('#apDocs',bar).onclick=fxDocumentos; } }catch(e){ console.error(e); } return r; };
 
 /* =========================================================================
    FECHO DE CONTAS — lista por empresa
@@ -8820,9 +8820,15 @@ const _iniDados140=iniDados; iniDados=async function(){ const D=await _iniDados1
   return D; };
 
 document.addEventListener('DOMContentLoaded',()=>{ const ref=$('.nav[data-v="inventario"]')||$('.nav[data-v="apuramento"]');
-  if(ref&&!$('.nav[data-v="fecho"]')){ ref.insertAdjacentHTML('afterend',`<div class="nav" data-v="fecho"><svg class="i"><use href="#i-check"/></svg>Fecho de contas<span class="badge b-acc">Novo</span></div><div class="nav" data-v="ppc"><svg class="i"><use href="#i-percent"/></svg>Pagamentos por conta<span class="badge b-acc">Novo</span></div><div class="nav" data-v="orcamento"><svg class="i"><use href="#i-chart"/></svg>Orçamento × real<span class="badge b-acc">Novo</span></div>`);
-    ['fecho','ppc','orcamento'].forEach(v=>{ const n=$(`.nav[data-v="${v}"]`); if(n) n.onclick=()=>go(v); }); }
-  for(const v of ['fecho','ppc','orcamento']) if(!$('#v-'+v)) $('.content').insertAdjacentHTML('beforeend',`<section class="view" id="v-${v}"></section>`); });
+  if(ref&&!$('.nav[data-v="fecho"]')){ ref.insertAdjacentHTML('afterend',`<div class="nav" data-v="fecho"><svg class="i"><use href="#i-check"/></svg>Fecho de contas<span class="badge b-acc">Novo</span></div><div class="nav" data-v="ppc"><svg class="i"><use href="#i-percent"/></svg>Pagamentos por conta<span class="badge b-acc">Novo</span></div>`);
+    ['fecho','ppc'].forEach(v=>{ const n=$(`.nav[data-v="${v}"]`); if(n) n.onclick=()=>go(v); }); }
+  for(const v of ['fecho','ppc']) if(!$('#v-'+v)) $('.content').insertAdjacentHTML('beforeend',`<section class="view" id="v-${v}"></section>`); });
+
+/* 1.40.1 — um só sítio para os pagamentos por conta: a análise lê o separador «Pagamentos por conta» */
+async function ppcDoSeparador(nif,ano){ try{ const d=await kvGet('ppc',String(ano)); const x=d&&d[nif]; if(!x||!Array.isArray(x.ef)) return null; const v=x.ef.filter(e=>e!=null&&!isNaN(+e)); return v.length?r2(v.reduce((a,b)=>a+(+b),0)):null; }catch(e){ return null; } }
+const _ppcLerEf1401=ppcLerEfetuados; ppcLerEfetuados=async function(ap){ const P=await _ppcLerEf1401.apply(this,arguments); try{ if(P&&ap&&ap.nif){ const v=await ppcDoSeparador(ap.nif,ap.ano); if(v!=null){ P.efPpc=v; P.efPpcM=1; P.efPpcSep=1; } else if(!(P.efPpcM===1&&+P.efPpc>0&&!P.efPpcSep)){ P.efPpc=0; P.efPpcM=0; P.efPpcSep=0; } } }catch(e){} return P; };
+// ao abrir uma análise, atualizar já o valor (para o relatório e o dossier)
+const _apOpen1401=apOpen; apOpen=async function(){ const r=await _apOpen1401.apply(this,arguments); try{ if(S.ap&&S.ap.nif){ S.ap.ppc=S.ap.ppc||{}; await ppcLerEfetuados(S.ap,true); } }catch(e){} return r; };
 </script>
 </body>
 </html>
