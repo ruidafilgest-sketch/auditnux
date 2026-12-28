@@ -766,7 +766,7 @@ const FIREBASE_CONFIG = {
   messagingSenderId: "11672772536",
   appId: "1:11672772536:web:a31cbf0dc84dc75cfe794d"
 };
-const APP_VERSION='1.41.0';
+const APP_VERSION='1.41.1';
 /* Conta do gabinete (administradora da plataforma). Tem de ser igual ao email nas regras do Firestore. */
 const ADMIN_EMAIL = 'dafilgest.sistemas@gmail.com';
 const PRESET_ADMIN = { gabinete:'Dafilgest — Gabinete de Contabilidade, Unipessoal, Lda.', responsavel:'Rui Gonçalves', titulo:'Contabilista Certificado — Inscrito na OCC 46003', operadores:['Rui','Beatriz','Filipa'] };
@@ -9095,6 +9095,111 @@ async function invDeExcel(){ const inp=document.createElement('input'); inp.type
   inp.click(); }
 const _invRender141=invRender; invRender=function(){ _invRender141.apply(this,arguments); try{ const el=$('#v-inventario'); if(!el) return; const b=$('#ivLoad',el); if(b&&!$('#ivXls',el)){ b.insertAdjacentHTML('afterend',` <button class="btn gold" id="ivXls">${ico('upload')} Criar a partir de listas em Excel (valorizadas)</button>`); $('#ivXls',el).onclick=invDeExcel; }
     const nv=$('#ivNovo',el); if(nv&&!$('#ivXls2',el)){ nv.insertAdjacentHTML('afterend',`<button class="btn" id="ivXls2">${ico('upload')} Listas em Excel</button>`); $('#ivXls2',el).onclick=invDeExcel; } }catch(e){ console.error(e); } };
+
+/* =========================================================================
+   1.41.1 — GUIA & COMO FAZER ATUALIZADO
+   Capítulos novos: Início, Fecho do ano passo a passo, Pagamentos por conta,
+   Inventário AT, Fecho de contas, Documentos de prestação de contas e
+   Novidades. Tópicos novos na Análise (uma análise por ano, fixar cópia,
+   folha de férias, quadro 07) e na ficha da empresa (pessoal atual).
+   O botão «Como fazer» de cada ecrã novo abre o capítulo certo.
+   ========================================================================= */
+(function(){ if(typeof GUIA==='undefined') return;
+  const cap=id=>GUIA.find(x=>x.id===id); const idx=id=>GUIA.findIndex(x=>x.id===id);
+  const novo=(depois,c)=>{ if(cap(c.id)) return; const i=idx(depois); GUIA.splice(i<0?GUIA.length:i+1,0,c); };
+
+  /* ---- 1. Início ---- */
+  novo('inicio',{id:'hoje',n:'',t:'Início — o seu gabinete hoje',ic:'dash',v:'inicio',
+   intro:'É o primeiro ecrã do programa: o estado da carteira, o calendário do mês com as obrigações, a faturação acumulada e os avisos que pedem a sua atenção.',
+   tp:[
+    {t:'Ler o Início',q:'Sempre que abre o AuditNux.',p:['Clique em <b>Início</b> (primeiro item do menu, em cima).','Leia a frase do topo: quantas empresas acompanha, quantos SAF-T e análises existem e quantas obrigações há nos próximos 15 dias.','No calendário, os dias com obrigações estão assinalados: passe o rato por cima para ver quais.','Em baixo estão os <b>avisos</b> (ex.: empresas sem a faturação do mês, fichas sem concelho, época de fecho). Clique num aviso para ir ao ecrã que resolve o problema.'],d:'Os botões <b>Importar faturação</b> e <b>Importar contabilidade</b> do topo levam diretamente à importação.',ir:['inicio']}
+   ]});
+
+  /* ---- 2. O fecho do ano, do princípio ao fim ---- */
+  novo('importar',{id:'fluxo',n:'',t:'O fecho do ano passo a passo (do princípio ao fim)',ic:'check',v:'fecho',
+   intro:'A ordem certa para fechar as contas de uma empresa no AuditNux, do SAF-T até aos documentos assinados. Siga os passos por esta ordem; cada um tem o seu capítulo com mais detalhe.',
+   tp:[
+    {t:'1. Carregar os ficheiros do ano',q:'Quando a contabilidade do ano está lançada (pode ser antes dos lançamentos de fecho).',p:['Clique em <b>Contabilidade</b> › <b>Importar SAF-T de contabilidade</b> e arraste o SAF-T de contabilidade de <b>janeiro a dezembro</b>.','Se ainda não estiver no programa, carregue também o SAF-T de contabilidade do <b>ano anterior</b> (serve para os comparativos do relatório, do anexo, da DACP e dos fluxos de caixa).','Os SAF-T de faturação mensais são opcionais (servem para o IVA e para estimar custos do inventário).'],d:'Carregar um SAF-T mais recente do mesmo ano substitui o anterior: não precisa de apagar nada.',ir:['importar']},
+    {t:'2. Inventário de 31/12 (janeiro)',q:'Quando o cliente envia a contagem física.',p:['Clique em <b>Inventário AT</b>.','Carregue o ficheiro do cliente: <b>Carregar inventário (CSV ou XML)</b> ou, se vier em Excel valorizado, <b>Criar a partir de listas em Excel (valorizadas)</b>.','Corrija os erros e gere o ficheiro para a AT (capítulo «Inventário AT»).','O valor final do inventário é o que vai indicar no passo 2 · Existências da análise.'],ir:['inventario']},
+    {t:'3. Fazer a análise de 31/12',q:'Depois de ter o SAF-T e o inventário.',p:['Clique em <b>Demonstrações & IRC</b>.','No passo <b>1 · Balancete</b> escolha a empresa e o mês <b>dezembro</b>.','Passo <b>2 · Existências</b>: indique o inventário final e as depreciações, se ainda não estiverem lançadas.','Passo <b>3 · Parâmetros fiscais</b>: confirme as taxas e a derrama.','Passo <b>4 · Correções & prejuízos</b>: acrescente as correções do quadro 07 e os prejuízos a deduzir.','Os <b>pagamentos por conta</b> efetuados vêm do separador «Pagamentos por conta» (passo 4 deste capítulo).','Clique em <b>Guardar</b>.'],d:'Fica uma única análise por empresa e por ano: guardar outra vez substitui a anterior.',ir:['apuramento','bal']},
+    {t:'4. Pagamentos por conta efetuados',q:'Antes de fechar o IRC.',p:['Clique em <b>Pagamentos por conta</b> (área Contabilidade).','Em <b>Ano dos pagamentos</b> escreva o ano que está a fechar.','Na linha da empresa escreva o valor de cada guia paga em <b>1.º pago</b>, <b>2.º pago</b> e <b>3.º pago</b>.','Volte à análise: o campo «Pagamentos por conta efetuados» já mostra a soma.'],d:'Os pagamentos por conta são <b>sempre escritos por si</b>; o AuditNux nunca os tira do balancete.',ir:['ppc']},
+    {t:'5. Folha de férias (opcional, para o relatório)',q:'Para o capítulo do pessoal do relatório.',p:['Na análise, clique em <b>Folha de férias</b> (barra de cima).','Escolha o PDF da folha de férias <b>acumulada desde janeiro</b> (ou desde o início de atividade).','Confirme o género de cada pessoa e clique em guardar.'],ir:['apuramento','bal']},
+    {t:'6. Gerar os documentos',q:'Com a análise de 31/12 guardada.',p:['Na análise, clique em <b>Documentos do fecho</b> (botão dourado, barra de cima).','Preencha uma vez: gerentes (um por linha), sede, tipo de sociedade, data da assembleia, dividendos e aplicação do resultado.','Clique em <b>Contas anuais</b> (balanço, DR, capital próprio, fluxos de caixa e anexo num só documento).','Clique em <b>Relatório de gestão</b>, <b>Ata de aprovação de contas</b> e <b>Carta de responsabilidade</b>.','Em cada janela que abre: <b>Imprimir › Guardar como PDF</b>.'],d:'Os textos que o SAF-T não tem (sócios, garantias, vidas úteis…) aparecem marcados para completar.',ir:['apuramento','bal']},
+    {t:'7. Conferir a IES e a Modelo 22 e arquivar o dossier',q:'Depois de entregar as declarações.',p:['Em <b>Documentos do fecho</b>, clique em <b>Conferir IES (PDF)</b> e escolha o PDF da IES entregue; depois <b>Conferir Modelo 22</b>.','Clique em <b>Processo de documentação fiscal</b> e marque cada documento como «Feito / arquivado» ou «Não aplicável».','Clique em <b>Fecho de contas</b> no menu para ver a carteira toda: a percentagem de cada empresa sobe à medida que os passos ficam feitos.'],ir:['fecho']}
+   ]});
+
+  /* ---- 3. Análise (Demonstrações & IRC): tópicos novos ---- */
+  const irc=cap('irc'); if(irc){
+    const t=irc.tp.find(x=>/Pagamentos por conta e limitação/.test(x.t));
+    const tNovo={t:'Pagamentos por conta na análise',q:'Para o IRC a pagar ou a recuperar.',p:['Os pagamentos por conta <b>efetuados</b> escrevem-se num só sítio: menu <b>Pagamentos por conta</b>, na linha da empresa (1.º, 2.º e 3.º pago).','Na análise, o campo «Pagamentos por conta efetuados» mostra a soma desses valores e não se escreve ali.','Se ainda estiver vazio, clique na ligação ao lado do campo para ir ao separador e escreva os valores.','O pagamento adicional por conta (art. 105.º-A) só existe com lucro tributável acima de 1,5 milhões de euros.'],d:'O AuditNux nunca vai buscar os pagamentos por conta ao balancete: a conta 2413 pode ter valores acumulados ou errados.',ir:['ppc']};
+    if(t) Object.assign(t,tNovo); else irc.tp.push(tNovo);
+    irc.tp.push(
+     {t:'Uma análise por empresa e por ano',q:'Sempre que guarda uma análise.',p:['Clique em <b>Guardar</b>: fica <b>uma análise por empresa e por ano</b>; guardar novamente (ex.: de novembro para dezembro) substitui a anterior.','Ao escolher outro mês, as correções, as tributações autónomas e os prejuízos vêm da última análise; as existências e as depreciações ficam assinaladas para rever.','Para guardar uma versão que nunca é substituída (ex.: a entregue numa reunião), clique em <b>Fixar cópia</b> e escreva uma nota.','Para ver todas: clique em <b>Análises</b>. Estão agrupadas por empresa; o botão <b>Arrumar análises</b> apaga as repetidas antigas (pede confirmação e nunca apaga as cópias fixadas).'],d:'Não precisa de criar uma análise nova em cada mês: abra a empresa, escolha o mês e guarde.',ir:['apuramento','bal']},
+     {t:'Correções do quadro 07 da Modelo 22',q:'No passo 4 · Correções & prejuízos.',p:['Clique em <b>4 · Correções & prejuízos</b>.','Clique em <b>+ Adicionar linha</b>.','Abra a lista <b>Escolher a correção (campo do quadro 07 da Modelo 22)</b>: estão todas as rubricas, agrupadas (ex.: coimas e multas, mais e menos-valias fiscais e contabilísticas, gastos não dedutíveis, deduções).','Escolha a rubrica: o número do campo do quadro 07 aparece ao lado e, quando possível, o valor é sugerido a partir das contas.','Confirme <b>Acréscimo</b> ou <b>Dedução</b> e o valor e clique em <b>Guardar</b>.'],d:'As análises antigas continuam iguais; as linhas sem rubrica podem ser classificadas quando quiser.',ir:['apuramento','corr']},
+     {t:'Folha de férias',q:'Para o número de pessoas, homens e mulheres, e a conciliação com as contas 63.',p:['Abra a análise da empresa (Demonstrações & IRC).','Clique em <b>Folha de férias</b> na barra de cima.','Escolha <b>um só PDF</b>: a folha de férias acumulada desde janeiro (ou desde o início de atividade), exportada do CentralGest.','Confirme o género proposto para cada pessoa e corrija se necessário.','Clique em guardar: o botão passa a mostrar ✓, os meses e o número de pessoas.'],d:'Os nomes ficam só neste computador; na nuvem ficam apenas os totais. A folha não tem de bater ao cêntimo com a contabilidade (os acréscimos de férias 63 › 2722 de dezembro são normais).',ir:['apuramento','bal']},
+     {t:'Documentos do fecho (relatório, anexo, contas anuais, ata…)',q:'Com a análise de 31/12 guardada.',p:['Clique em <b>Documentos do fecho</b> (botão dourado na barra de cima da análise).','Preencha os dados da sociedade: gerentes, sede, tipo, data e hora da assembleia, dividendos, aplicação do resultado, perspetivas e acontecimentos após o balanço.','Se ainda não escreveu este ano, abra <b>Enquadramento macroeconómico</b> e escreva os textos nacional e internacional: ficam para <b>todas as empresas</b> desse ano.','Clique no documento que quer: Relatório de gestão, Contas anuais, Anexo, Alterações no capital próprio, Fluxos de caixa, Ata, Carta de responsabilidade, Quadro 07 e mapas fiscais.','Na janela que abre: <b>Imprimir › Guardar como PDF</b>.'],d:'Para o anexo, a DACP e os fluxos de caixa completos é preciso o SAF-T de contabilidade do ano (e, para os comparativos, o do ano anterior). Os textos a completar à mão aparecem assinalados.',ir:['apuramento','bal']}
+    );
+  }
+
+  /* ---- 4. Documentos de prestação de contas (capítulo próprio) ---- */
+  novo('irc',{id:'docs',n:'',t:'Documentos de prestação de contas',ic:'file',v:'apuramento',
+   intro:'O que contém cada documento gerado em «Documentos do fecho» e de onde vêm os números.',
+   tp:[
+    {t:'Relatório de gestão',q:'Para a assembleia de aprovação de contas (art. 66.º CSC).',p:['11 capítulos: introdução, enquadramento macroeconómico, rendimentos, gastos, pessoal, EBITDA e resultado, autonomia financeira, posição financeira, indicadores de gestão, rácios, rendibilidades e prazos médios, evolução plurianual, aplicação de resultados, evolução previsível, riscos, acontecimentos após o balanço, obrigações legais e considerações finais.','Todos os quadros comparam com o ano anterior (variação em euros e em %), quando o SAF-T do ano anterior está no programa.','Os comentários são escritos de acordo com os números da empresa (sobe/desce, equilíbrio ou não, liquidez suficiente ou não).','O aviso do art. 35.º CSC (perda de metade do capital) só aparece quando se aplica.'],ir:['apuramento','bal']},
+    {t:'Anexo às demonstrações financeiras',q:'Junto com o balanço e a demonstração dos resultados.',p:['Notas no modelo da Portaria 220/2015: identificação, referencial, políticas contabilísticas, fluxos de caixa, partes relacionadas, ativos fixos tangíveis e intangíveis, locações, custos de empréstimos, imparidades, inventários, rédito, provisões, acontecimentos após o balanço, IRC, instrumentos financeiros, capital próprio, pessoal, diferimentos, FSE e outros rendimentos e gastos.','Os quadros de movimentos (saldo inicial, aumentos, diminuições, saldo final) saem do SAF-T.','O que o SAF-T não tem (sócios, garantias, vidas úteis, condições dos financiamentos) aparece assinalado para completar.'],ir:['apuramento','bal']},
+    {t:'Alterações no capital próprio e fluxos de caixa',q:'Demonstrações obrigatórias do pacote de contas.',p:['<b>Alterações no capital próprio</b>: posição no início, aplicação do resultado do ano anterior, outras alterações, resultado do ano e posição no fim. Confirme a aplicação do resultado com a ata do ano anterior.','<b>Fluxos de caixa (método direto)</b>: recebimentos de clientes, pagamentos a fornecedores e ao pessoal, imposto, investimento e financiamento.','As duas mostram ✓ quando batem certo com o balanço e com a caixa.'],ir:['apuramento','bal']},
+    {t:'Processo de documentação fiscal (dossier fiscal)',q:'Para organizar e arquivar o dossier de cada empresa (art. 130.º CIRC).',p:['Em <b>Documentos do fecho</b>, clique em <b>Processo de documentação fiscal</b>.','Aparece a lista de 20 documentos com a origem de cada um: <b>AuditNux</b> (gera-se aqui, botão <b>Gerar</b>) ou <b>CentralGest / cliente</b>.','Em cada linha escolha o estado: «Por fazer», «Feito / arquivado» ou «Não aplicável». Fica guardado e conta no Fecho de contas.'],ir:['apuramento','bal']}
+   ]});
+
+  /* ---- 5. Pagamentos por conta ---- */
+  novo('docs',{id:'ppcv',n:'',t:'Pagamentos por conta',ic:'percent',v:'ppc',
+   intro:'Todos os pagamentos por conta de IRC da carteira num só quadro: quanto pagar em julho, setembro e dezembro, o que já foi pago e uma carta para cada cliente.',
+   tp:[
+    {t:'Calcular os pagamentos do ano',q:'Antes de julho (depois de entregar a Modelo 22 do ano anterior).',p:['Clique em <b>Pagamentos por conta</b> (área Contabilidade).','Em <b>Ano dos pagamentos</b> escreva o ano (ex.: 2026; a base é o IRC de 2025).','A coleta, as retenções e o volume de negócios vêm da análise de 31/12 do ano anterior. Se uma empresa não tiver análise, escreva esses três valores à mão na linha.','O programa mostra a percentagem (80% ou 95%) e o valor de <b>cada pagamento</b>.'],d:'Se a coleta for inferior a 200 € não há pagamentos por conta (dispensa).',ir:['ppc']},
+    {t:'Indicar o que foi pago',q:'Depois de cada guia paga.',p:['Na linha da empresa, escreva o valor pago em <b>1.º pago</b>, <b>2.º pago</b> ou <b>3.º pago</b>.','Fica guardado logo (aparece a mensagem «Pagamento indicado»).','A análise de IRC dessa empresa usa estes valores.'],ir:['ppc']},
+    {t:'Carta ao cliente e mapa da carteira',q:'Para avisar os clientes dos valores e prazos.',p:['Clique no botão da folha no fim da linha da empresa para abrir a carta com os três valores e as datas.','Imprima ou guarde em PDF e envie ao cliente.','Para a lista de todas as empresas, clique em <b>Mapa da carteira</b>.'],ir:['ppc']}
+   ]});
+
+  /* ---- 6. Inventário AT ---- */
+  novo('ppcv',{id:'inv',n:'',t:'Inventário AT',ic:'box',v:'inventario',
+   intro:'Validar, corrigir, valorizar e gerar o ficheiro de comunicação de inventários à AT (até 31 de janeiro). Tudo é tratado neste computador: nada do inventário vai para a nuvem.',
+   tp:[
+    {t:'Carregar o ficheiro do cliente (CSV ou XML)',q:'Quando o cliente envia o ficheiro de inventário no formato da AT.',p:['Clique em <b>Inventário AT</b> (área Contabilidade).','Clique em <b>Carregar inventário (CSV ou XML)</b> e escolha o ficheiro.','Confirme no topo a empresa, o NIF, o ano e a data do inventário.','Veja a contagem de <b>erros</b>, <b>avisos</b> e <b>sugestões</b>; na lista, cada artigo com problema está assinalado.'],ir:['inventario']},
+    {t:'Criar o inventário a partir de listas em Excel',q:'Quando o cliente envia listas valorizadas em Excel (descrição, quantidade, unidade, preço de custo).',p:['Clique em <b>Inventário AT</b>.','Clique em <b>Criar a partir de listas em Excel (valorizadas)</b> (ou, com um inventário aberto, em <b>Listas em Excel</b>).','Escolha <b>um ou vários</b> ficheiros de uma vez (ex.: matérias-primas e produtos acabados).','A categoria de cada ficheiro é escolhida pelo nome: «matérias-primas» = P, «produtos acabados» = A, «em curso» = T, outros = M. Confirme na coluna da categoria e corrija se necessário.','Escreva o NIF e a data do inventário no topo.'],d:'Os preços de custo da lista ficam como custo de cada artigo.',ir:['inventario']},
+    {t:'Corrigir em massa',q:'Quando há muitos artigos com o mesmo problema.',p:['No cartão <b>Correções em massa</b> use: <b>Limpar espaços</b>, <b>Juntar códigos duplicados</b>, <b>GR → KG</b>.','Para mudar a categoria de muitos artigos: filtre a lista, escolha a categoria e clique em <b>Aplicar aos filtrados</b>.'],ir:['inventario']},
+    {t:'Valorizar os artigos sem custo',q:'Quando o ficheiro não traz preços.',p:['No cartão <b>Custos dos artigos</b> escolha uma das três opções:','<b>Lista do cliente (Excel/CSV)</b> — o cliente envia os custos;','<b>Preços das faturas de compra (Excel/CSV)</b> — custo da última compra;','<b>Estimar pelo SAF-T de vendas</b> — preço de venda menos a margem bruta indicada.'],ir:['inventario']},
+    {t:'Acertar ao valor da contabilidade e gerar o ficheiro',q:'Antes de submeter no Portal das Finanças.',p:['No cartão <b>Valor do inventário × contabilidade</b>, escreva em cada categoria o <b>valor real</b> (contas 32/33/34…).','Clique em <b>Acertar ao valor real</b>: as quantidades são ajustadas para o total bater certo.','No cartão <b>Gerar ficheiro para a AT</b> clique em <b>Ficheiro XML</b> ou <b>Ficheiro CSV</b> (e, se quiser, <b>Resumo em PDF</b>).','Submeta em Portal das Finanças › e-fatura › Comunicação de inventários.'],ir:['inventario']}
+   ]});
+
+  /* ---- 7. Fecho de contas (mapa da carteira) ---- */
+  novo('inv',{id:'fechov',n:'',t:'Fecho de contas — mapa da carteira',ic:'check',v:'fecho',
+   intro:'Uma linha por empresa e uma coluna por passo do fecho (SAF-T de 12 meses, inventário, existências, depreciações, acréscimos, imparidades, IRC, documentos, IES, Modelo 22), com a percentagem concluída.',
+   tp:[
+    {t:'Acompanhar o fecho de todas as empresas',q:'De janeiro a julho, na época de fecho.',p:['Clique em <b>Fecho de contas</b> (área Contabilidade).','Em <b>Exercício</b> confirme o ano.','As empresas com menos feito aparecem primeiro. ✓ feito, ✗ em falta, ≠ com diferenças, «?» por confirmar, n/a não aplicável.','Muitos passos ficam marcados <b>automaticamente</b> (SAF-T com 12 meses, análise de 31/12 guardada, documentos gerados).','Para marcar à mão, clique na célula: ✓ → n/a → ✗ → automático. As marcações à mão mostram um pequeno «m».','Clique em <b>Mapa do fecho</b> para o PDF.'],d:'A ordem completa de cada empresa (SAF-T, inventário, análise, pagamentos por conta, documentos, IES e Modelo 22) está no capítulo «O fecho do ano passo a passo».',ir:['fecho']}
+   ]});
+
+  /* ---- 8. Ficha da empresa: pessoal atual ---- */
+  const em=cap('empresas'); if(em&&!em.tp.some(x=>/Pessoal atual/.test(x.t))) em.tp.push({t:'Pessoal atual (opcional)',q:'Quando quer o número de trabalhadores no relatório sem carregar a folha de férias.',p:['Clique em <b>Empresas</b> e abra a ficha da empresa.','No quadro <b>Pessoal atual (opcional)</b> escreva o número de trabalhadores (e, se quiser, homens e mulheres e a data).','Clique em <b>Guardar</b>.'],d:'Se a IES tiver o quadro do pessoal, o número aparece ao lado como referência.',ir:['empresas']});
+
+  /* ---- 9. Menu ---- */
+  const ini=cap('inicio'); const tm=ini&&ini.tp.find(x=>/organizado o menu/.test(x.t));
+  if(tm) tm.p=['No topo está o <b>Início</b>: o seu gabinete hoje (calendário, avisos e atalhos).','<b>Gabinete</b> — Painel do ficheiro e Painel do gabinete. Os SAF-T importam-se em dois sítios: <b>Importar SAF-T de faturação</b> (no topo de Faturação) e <b>Importar SAF-T de contabilidade</b> (no topo de Contabilidade).','<b>Empresas</b> — fichas de cada empresa (CAE, IES, derrama, pessoal) e Multi-empresa (a carteira).','<b>Faturação</b> — tudo o que vem do SAF-T de faturação: Validação, Mapa IVA & DP, Correções, Documentos, Artigos, Clientes, Análises de gestão, Evolução e Financeiro.','<b>Contabilidade</b> — Contabilidade (balancete, razão, antiguidade, fluxos de caixa, risco fiscal), Demonstrações & IRC (a análise e os documentos do fecho), <b>Inventário AT</b>, <b>Fecho de contas</b>, <b>Pagamentos por conta</b> e a Análise plurianual.','<b>Saídas e sistema</b> — Relatórios & Exportações, Definições e este Guia.','Clique no nome de uma área para a fechar ou abrir.'];
+
+  /* ---- 10. Novidades ---- */
+  novo('faq',{id:'novidades',n:'',t:'Novidades das últimas versões',ic:'book',v:'guia',
+   intro:'O que mudou recentemente e onde está. Cada novidade tem o «como fazer» no capítulo indicado.',
+   tp:[
+    {t:'1.41 — Documentos de prestação de contas completos',q:'Época de fecho.',p:['Relatório de gestão com 11 capítulos e comparativos; anexo completo com quadros de movimentos; alterações no capital próprio; fluxos de caixa pelo método direto; «Contas anuais» num só documento; processo de documentação fiscal como lista de 20 documentos.','Enquadramento macroeconómico escrito uma vez por ano para todas as empresas.','Inventário AT a partir de listas valorizadas em Excel.','Capítulos: «Documentos de prestação de contas» e «Inventário AT».'],ir:['apuramento','bal']},
+    {t:'1.40 — Fecho de contas e Pagamentos por conta',q:'',p:['Menu <b>Fecho de contas</b> (mapa da carteira) e menu <b>Pagamentos por conta</b> (cálculo, pagos, carta ao cliente).','Os pagamentos por conta efetuados escrevem-se só no separador e a análise lê-os de lá.','Botão <b>Documentos do fecho</b> na análise.'],ir:['fecho']},
+    {t:'1.39 — Inventário AT',q:'',p:['Ler, validar, corrigir, valorizar e acertar o inventário e gerar o ficheiro XML/CSV para a AT.'],ir:['inventario']},
+    {t:'1.38 — Quadro 07 completo',q:'',p:['Lista de todas as rubricas do quadro 07 da Modelo 22 nas correções, com o número do campo.'],ir:['apuramento','corr']},
+    {t:'1.35 a 1.37 — Pessoal, folha de férias e análises simples',q:'',p:['Capítulo do pessoal no relatório e «Pessoal atual» na ficha da empresa.','Folha de férias acumulada (uma só) com homens/mulheres, admissões e saídas.','Uma análise por empresa e por ano, «Fixar cópia» e «Arrumar análises».'],ir:['apuramento','bal']}
+   ]});
+
+  GUIA.forEach((c,i)=>c.n=String(i+1).padStart(2,'0'));
+  if(typeof GUIA_CTX!=='undefined') Object.assign(GUIA_CTX,{inicio:'hoje',inventario:'inv',fecho:'fechov',ppc:'ppcv',impfat:'importar',impctb:'importar',plurianual:GUIA_CTX.plurianual||'pluri',gabinete:'gabinete'});
+  if(typeof GUIA_NOME!=='undefined') Object.assign(GUIA_NOME,{inicio:'Início',inventario:'Inventário AT',fecho:'Fecho de contas',ppc:'Pagamentos por conta',impfat:'Importar SAF-T de faturação',impctb:'Importar SAF-T de contabilidade'});
+})();
 </script>
 </body>
 </html>
