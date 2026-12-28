@@ -766,7 +766,7 @@ const FIREBASE_CONFIG = {
   messagingSenderId: "11672772536",
   appId: "1:11672772536:web:a31cbf0dc84dc75cfe794d"
 };
-const APP_VERSION='1.38.0';
+const APP_VERSION='1.40.0';
 /* Conta do gabinete (administradora da plataforma). Tem de ser igual ao email nas regras do Firestore. */
 const ADMIN_EMAIL = 'dafilgest.sistemas@gmail.com';
 const PRESET_ADMIN = { gabinete:'Dafilgest — Gabinete de Contabilidade, Unipessoal, Lda.', responsavel:'Rui Gonçalves', titulo:'Contabilista Certificado — Inscrito na OCC 46003', operadores:['Rui','Beatriz','Filipa'] };
@@ -7533,6 +7533,7 @@ RENDER.inicio=async function(){ const el=$('#v-inicio'); if(!el) return; if(!el.
   if(D.semConc.length) al.push(['#E8B931',`${D.semConc.length} ficha(s) sem concelho`,'A derrama não é preenchida pela tabela da AT.','empresas']);
   if(D.semIes.length) al.push(['#A78BFA',`${D.semIes.length} empresa(s) sem a IES mais recente na ficha`,'Carregue a IES para o histórico, o comparativo e os pagamentos por conta.','empresas']);
   if(typeof DERRAMA_TAB!=='undefined'&&!DERRAMA_TAB[String(D.ano)]) al.push(['#22D3EE',`Taxas de derrama de ${D.ano} ainda não publicadas`,`Em uso as do último ofício-circulado da AT (${Object.keys(DERRAMA_TAB).sort().pop()}).`,'']);
+  try{ for(const x of (D.alExtra||[])) al.push(x); }catch(e){}
   if(D.faltaFat.length) al.push(['#F472B6',`${D.faltaFat.length} empresa(s) sem a faturação de ${MESES_L[D.ate-1].toLowerCase()}`,D.faltaFat.slice(0,5).map(r=>r.nome||r.nif).join(', ')+(D.faltaFat.length>5?'…':''),'gabinete']);
   el.innerHTML=`<div class="iw">
    <div class="ih"><div><span class="tg">✦ AuditNux · ${esc(CFG.gabinete||'Centro de Auditoria')}</span>
@@ -8339,6 +8340,489 @@ const corOpt=(k,sel)=>{ const c=corCat(k); return `<option value="${c[0]}" ${sel
 function corGrupos(sel){ const ord=(a,b)=>(parseInt(a[7])||999)-(parseInt(b[7])||999)||String(a[0]).localeCompare(String(b[0]));
   const L=COR_CAT.filter(c=>!COR_OCULTO.has(c[0])||c[0]===sel); const g=(t,f)=>L.filter(c=>c[1]===t&&!!c[8]===f).sort(ord).map(c=>corOpt(c[0],c[0]===sel)).join('');
   return `<optgroup label="Acrescer ao resultado (+) · mais usadas">${g('acrescimo',true)}</optgroup><optgroup label="Acrescer (+) · restantes campos do quadro 07">${g('acrescimo',false)}</optgroup><optgroup label="Deduzir ao resultado (−) · mais usadas">${g('deducao',true)}</optgroup><optgroup label="Deduzir (−) · restantes campos do quadro 07">${g('deducao',false)}</optgroup>`; }
+
+/* =========================================================================
+   1.39 — INVENTÁRIO AT (comunicação de inventários — ficheiro StockFile)
+   Carregar CSV/XML do cliente → validar → corrigir em massa → valorizar
+   (custos do cliente, das faturas de compra ou estimados pelo SAF-T de vendas)
+   → acertar ao valor real (contas 32/33…) → gerar XML/CSV e PDF resumo.
+   Nada é guardado na nuvem: o trabalho fica nesta sessão.
+   ========================================================================= */
+VIEWS.inventario=['Inventário AT','Comunicação de inventários à AT — validar, corrigir, valorizar e gerar o ficheiro'];
+const INV_CAT={M:['Mercadorias','32'],P:['Matérias-primas, subsidiárias e de consumo','33'],A:['Produtos acabados e intermédios','34'],S:['Subprodutos, desperdícios, resíduos e refugos','35'],T:['Produtos e trabalhos em curso','36'],B:['Ativos biológicos','37']};
+const INV_INT=/^(UN|UNI|UND|UNID|UNIDADE|UNIDADES|U|CX|CAIXA|DUZ|DZ|EMB|PAC|PCT|GARR|LATA|FD|FARDO|PAR|ROLO)$/i;
+const INV_BEB='ÁGUA,AGUA,CERVEJA,VINHO,SUMO,COMPAL,COCA,SUMOL,ICE TEA,SANTAL,SOMERSBY,FAVAIOS,MARTINI,WHISKY,GIN,VODKA,LICOR,REFRIGERANTE,NÉCTAR,NECTAR,B!,SAGRES,SUPER BOCK,PEDRAS,FRIZE,LUSO,CARVALHINHOS,FINO,PORTO,ESPUMANTE,SIDRA,ÁGUAS';
+const invN=s=>ffNorm(s).replace(/\s+/g,' ').trim();
+const invNum=v=>{ let t=String(v==null?'':v).trim().replace(/\s/g,''); if(!t) return NaN; if(/,/.test(t)&&/\./.test(t)) t=t.lastIndexOf(',')>t.lastIndexOf('.')?t.replace(/\./g,'').replace(',','.'):t.replace(/,/g,''); else t=t.replace(',','.'); return parseFloat(t); };
+const invQ=q=>{ const x=Math.round((+q||0)*1000)/1000; return String(x); };
+S.inv=S.inv||null;
+
+function invTexto(buf){ const u=new Uint8Array(buf); try{ return {t:new TextDecoder('utf-8',{fatal:true}).decode(u).replace(/^\uFEFF/,''),enc:'utf-8'}; }catch(e){ return {t:new TextDecoder('windows-1252').decode(u),enc:'windows-1252'}; } }
+function invCsvSplit(line,d){ const out=[]; let cur='',q=false; for(let i=0;i<line.length;i++){ const ch=line[i]; if(q){ if(ch==='"'){ if(line[i+1]==='"'){ cur+='"'; i++; } else q=false; } else cur+=ch; } else if(ch==='"') q=true; else if(ch===d){ out.push(cur); cur=''; } else cur+=ch; } out.push(cur); return out; }
+async function invLer(file){ const {t,enc}=invTexto(await file.arrayBuffer()); const R={nome:file.name,enc,fmt:'',hdr:{nif:'',ano:'',end:'',ver:'1_02',ns:'urn:StockFile:PT_2_01'},L:[],erros:[]};
+  if(/<StockFile[\s>]/.test(t)){ R.fmt='xml'; const doc=new DOMParser().parseFromString(t,'application/xml'); if(doc.getElementsByTagName('parsererror').length){ R.erros.push('O XML não está bem formado.'); return R; }
+    const g=(el,n)=>{ const x=el.getElementsByTagNameNS('*',n)[0]||el.getElementsByTagName(n)[0]; return x?x.textContent:''; };
+    const root=doc.documentElement; R.hdr.ns=root.namespaceURI||R.hdr.ns; const H=root.getElementsByTagNameNS('*','StockHeader')[0];
+    if(H){ R.hdr.nif=g(H,'TaxRegistrationNumber').trim(); R.hdr.ano=g(H,'FiscalYear').trim(); R.hdr.end=g(H,'EndDate').trim(); R.hdr.ver=g(H,'FileVersion').trim()||R.hdr.ver; }
+    for(const s of root.getElementsByTagNameNS('*','Stock')) R.L.push({cat:g(s,'ProductCategory').trim(),code:g(s,'ProductCode'),desc:g(s,'ProductDescription'),num:g(s,'ProductNumberCode'),q:invNum(g(s,'ClosingStockQuantity')),un:g(s,'UnitOfMeasure').trim()}); }
+  else { R.fmt='csv'; const lines=t.split(/\r?\n/).filter(l=>l.trim()); if(!lines.length){ R.erros.push('Ficheiro vazio.'); return R; }
+    const d=(lines[0].match(/;/g)||[]).length>=(lines[0].match(/,/g)||[]).length?';':','; R.delim=d; const hd=invCsvSplit(lines[0],d).map(x=>x.trim().toLowerCase());
+    const ix=n=>hd.indexOf(n.toLowerCase()); const I={cat:ix('ProductCategory'),code:ix('ProductCode'),desc:ix('ProductDescription'),num:ix('ProductNumberCode'),q:ix('ClosingStockQuantity'),un:ix('UnitOfMeasure')};
+    if(Object.values(I).some(v=>v<0)){ R.erros.push('O cabeçalho do CSV não tem as colunas da AT (ProductCategory; ProductCode; ProductDescription; ProductNumberCode; ClosingStockQuantity; UnitOfMeasure).'); return R; }
+    for(const l of lines.slice(1)){ const c=invCsvSplit(l,d); R.L.push({cat:(c[I.cat]||'').trim(),code:c[I.code]||'',desc:c[I.desc]||'',num:c[I.num]||'',q:invNum(c[I.q]),un:(c[I.un]||'').trim()}); } }
+  R.L.forEach((x,i)=>{ x.i=i; x.cost=null; x.src=''; x.q0=x.q; x.cat0=x.cat; x.un0=x.un; });
+  const m=(file.name||'').match(/(20\d\d)/); if(!R.hdr.ano&&m) R.hdr.ano=m[1];
+  return R; }
+
+function invValidar(V){ const cnt={}; const map={}; for(const x of V.L){ const k=invN(x.code); (map[k]=map[k]||[]).push(x); }
+  for(const x of V.L){ const f=[]; if(!INV_CAT[x.cat]) f.push(['err','Categoria inválida']); if(!(x.q>0)) f.push([isNaN(x.q)?'err':'warn',isNaN(x.q)?'Quantidade ilegível':'Quantidade zero ou negativa']);
+    if(map[invN(x.code)].length>1) f.push(['err','Código duplicado']); if(!String(x.code).trim()) f.push(['err','Sem código']);
+    if(String(x.code)!==String(x.code).trim()||String(x.desc)!==String(x.desc).trim()||String(x.num)!==String(x.num).trim()) f.push(['info','Espaços a mais']);
+    if(String(x.code).trim().length>60||String(x.num).trim().length>60) f.push(['err','Código com mais de 60 caracteres']); if(String(x.desc).trim().length>200) f.push(['err','Descrição com mais de 200 caracteres']);
+    if(INV_INT.test(x.un)&&x.q>0&&Math.abs(x.q-Math.round(x.q))>1e-9) f.push(['warn','Unidade inteira com decimais']);
+    if(/^(GR|G|GRS|GRAMAS)$/i.test(x.un)&&x.q>0&&x.q<100) f.push(['warn','Em gramas com quantidade baixa — será KG?']);
+    if(!x.un) f.push(['err','Sem unidade']);
+    if(x.cat==='P'&&V.beb&&V.beb.test(' '+invN(x.desc)+' ')) f.push(['sug','Bebida/revenda em P — será M?']);
+    if(V.usaCusto&&!(x.cost>0)) f.push(['warn','Sem custo']);
+    x.f=f; for(const [t] of f) cnt[t]=(cnt[t]||0)+1; }
+  V.cnt=cnt; return cnt; }
+const invBebRe=lista=>{ const w=String(lista||'').split(',').map(s=>invN(s)).filter(Boolean); return w.length?new RegExp(' ('+w.map(s=>s.replace(/[.*+?^${}()|[\]\\!]/g,'\\$&')).join('|')+')( |$)'):null; };
+function invLog(t){ S.inv.log.push({t,em:new Date().toLocaleTimeString('pt-PT')}); }
+function invTotais(V){ const T={}; for(const x of V.L){ const c=T[x.cat]||(T[x.cat]={n:0,q:0,v:0,sc:0}); c.n++; c.q+=x.q>0?x.q:0; if(x.cost>0&&x.q>0) c.v+=x.q*x.cost; else if(x.q>0) c.sc++; } for(const k in T) T[k].v=r2(T[k].v); return T; }
+
+async function invAlvos(V){ const A={}; const nif=V.hdr.nif, ano=String(V.hdr.ano||''); V.alvoFonte={};
+  try{ const L=(await apList()).filter(m=>!m.fixa&&String(m.nif)===nif&&String(m.data||'')===ano+'-12-31'); if(L.length){ const st=await apLerRaw(L[0].id); if(st){ const ap=apRestore(st); if(+ap.existencias.aFinais>0){ A.M=r2(+ap.existencias.aFinais); V.alvoFonte.M='análise de 31/12/'+ano; } if(+ap.existencias.bFinais>0){ A.P=r2(+ap.existencias.bFinais); V.alvoFonte.P='análise de 31/12/'+ano; } } } }catch(e){ console.error(e); }
+  try{ const Y=await glLoad(nif+'_'+ano); if(Y){ const acc=apAccFromBal(Y,glBal(Y,1,12,1)); for(const [k,[,c]] of Object.entries(INV_CAT)){ if(A[k]!=null) continue; const s=r2(acc.filter(a=>a.conta.startsWith(c)).reduce((t,a)=>t+a.saldo,0)); if(Math.abs(s)>0.005){ A[k]=s; V.alvoFonte[k]=`conta ${c} no SAF-T de ${ano}`; } } } }catch(e){ console.error(e); }
+  for(const k in (V.alvoM||{})) if(V.alvoM[k]!=null){ A[k]=V.alvoM[k]; V.alvoFonte[k]='indicado à mão'; }
+  V.alvo=A; return A; }
+
+// ---------- custos ----------
+function invAplicarCustos(V,lista,src,sobre){ const byC={}, byD={}; for(const r of lista){ if(r.c) byC[invN(r.c)]=r; if(r.d) byD[invN(r.d)]=r; } let n=0;
+  for(const x of V.L){ if(x.cost>0&&!sobre) continue; const r=byC[invN(x.code)]||byC[invN(x.num)]||byD[invN(x.desc)]; if(r&&r.p>0){ x.cost=r2(r.p*10000)/10000; x.src=src; n++; } } return n; }
+async function invImportarCustos(src){ const inp=document.createElement('input'); inp.type='file'; inp.accept='.xlsx,.xls,.csv';
+  inp.onchange=async()=>{ const f=inp.files[0]; if(!f) return; try{ const X=await xlsxLib(); const wb=X.read(new Uint8Array(await f.arrayBuffer()),{type:'array'}); const rows=X.utils.sheet_to_json(wb.Sheets[wb.SheetNames[0]],{header:1,raw:true,defval:''});
+      let h=-1,I={}; for(let r=0;r<Math.min(rows.length,15);r++){ const hd=rows[r].map(v=>invN(v)); const f1=re=>hd.findIndex(v=>re.test(v)); const ic=f1(/^(codigo|cod|ref|referencia|artigo|productcode|cod artigo)/), id=f1(/^(descricao|designacao|nome|productdescription|artigo descricao)/), ip=f1(/(custo|preco|pcm|p\.?\s?unit|valor unit|cost|price)/), iq=f1(/^(qtd|quant|quantidade|stock|existencia)/), iv=f1(/^(valor|total|montante)( total)?$/);
+        if((ic>=0||id>=0)&&(ip>=0||iv>=0)){ h=r; I={ic,id,ip,iq,iv}; break; } }
+      if(h<0) return toast('Não encontrei no ficheiro as colunas de código/descrição e de custo (ou valor).','err');
+      const L=[]; for(const r of rows.slice(h+1)){ const c=I.ic>=0?String(r[I.ic]).trim():'', d=I.id>=0?String(r[I.id]).trim():''; let p=I.ip>=0?invNum(r[I.ip]):NaN; if(!(p>0)&&I.iv>=0&&I.iq>=0){ const v=invNum(r[I.iv]), q=invNum(r[I.iq]); if(v>0&&q>0) p=v/q; } if((c||d)&&p>0) L.push({c,d,p}); }
+      const n=invAplicarCustos(S.inv,L,src,$('#ivSobre')&&$('#ivSobre').checked); invLog(`Custos importados de «${f.name}» (${src}): ${n} artigos valorizados`); S.inv.usaCusto=true; toast(`${n} artigos valorizados a partir de ${esc(f.name)}.`,'ok'); invRender(); }
+    catch(e){ console.error(e); toast('Não foi possível ler o ficheiro de custos: '+esc(e.message),'err'); } };
+  inp.click(); }
+async function invEstimarVendas(){ const V=S.inv; const nif=V.hdr.nif, ano=String(V.hdr.ano||''); if(!nif) return toast('Indique o NIF da empresa.','err');
+  const mb=Math.min(95,Math.max(0,+($('#ivMb')||{}).value||0))/100; let cubes=[]; try{ cubes=await loadCubes(nif); }catch(e){}
+  const cs=cubes.filter(c=>String(c.ym).slice(0,4)===ano); if(!cs.length) return toast(`Não há SAF-T de faturação de ${esc(ano)} desta empresa no AuditNux.`,'err');
+  const P={}; for(const c of cs){ for(const p of (c.prods||[])){ const k=p.k||p.code||p.desc; const o=P[k]||(P[k]={c:p.k||'',d:p.desc||'',q:0,b:0}); o.q+=+p.q||0; o.b+=+p.base||0; } }
+  const L=Object.values(P).filter(o=>o.q>0&&o.b>0).map(o=>({c:o.c,d:o.d,p:(o.b/o.q)*(1-mb)}));
+  const n=invAplicarCustos(V,L,`estimado: preço médio de venda ${ano} − ${Math.round(mb*100)}%`,$('#ivSobre')&&$('#ivSobre').checked); V.usaCusto=true; invLog(`Custos estimados pelo SAF-T de vendas de ${ano} (margem ${Math.round(mb*100)}%): ${n} artigos`); toast(`${n} artigos valorizados pelo preço médio de venda.`,n?'ok':''); invRender(); }
+
+// ---------- acerto ao valor real ----------
+function invAcertar(cat,alvo,soFiltro){ const V=S.inv; const L=V.L.filter(x=>x.cat===cat&&x.q>0&&x.cost>0&&(!soFiltro||invFiltra(x))); const v0=L.reduce((t,x)=>t+x.q*x.cost,0);
+  if(!(alvo>0)||!(v0>0)) return toast('Sem artigos valorizados nesta categoria para acertar.','err'); const f=alvo/v0;
+  for(const x of L){ let q=x.q*f; q=INV_INT.test(x.un)?Math.max(1,Math.round(q)):Math.round(q*1000)/1000; x.q=q; }
+  let v1=L.reduce((t,x)=>t+x.q*x.cost,0), res=r2(alvo-v1);
+  const dec=L.filter(x=>!INV_INT.test(x.un)).sort((a,b)=>b.q*b.cost-a.q*a.cost)[0];
+  if(dec&&Math.abs(res)>=0.01){ const nq=Math.round((dec.q+res/dec.cost)*1000)/1000; if(nq>0){ dec.q=nq; v1=L.reduce((t,x)=>t+x.q*x.cost,0); res=r2(alvo-v1); } }
+  if(Math.abs(res)>=0.01){ // só unidades inteiras: aproximar com ± 1 unidade nos artigos de custo mais próximo da diferença
+    for(let k=0;k<2000&&Math.abs(res)>=0.01;k++){ const cand=L.filter(x=>INV_INT.test(x.un)&&x.cost<=Math.abs(res)*2&&(res>0||x.q>1)).sort((a,b)=>Math.abs(Math.abs(res)-a.cost)-Math.abs(Math.abs(res)-b.cost))[0]; if(!cand) break; const nr=r2(res-(res>0?1:-1)*cand.cost); if(Math.abs(nr)>=Math.abs(res)) break; cand.q+=res>0?1:-1; res=nr; }
+    v1=L.reduce((t,x)=>t+x.q*x.cost,0); res=r2(alvo-v1); }
+  invLog(`Acerto da categoria ${cat} (${INV_CAT[cat][0]}): ${L.length} artigos × ${f.toFixed(4).replace('.',',')} → valor ${rcE(v1)} € para ${rcE(alvo)} € (diferença ${rcE(res)} €)`);
+  toast(`Categoria ${cat} acertada: ${rcE(v1)} € (diferença ${rcE(res)} €).`,'ok'); invRender(); }
+
+// ---------- exportar ----------
+const invX=s=>String(s==null?'':s).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;');
+function invLinhasSaida(){ const V=S.inv; return V.L.filter(x=>!(V.semZero&&!(x.q>0))); }
+function invXml(){ const V=S.inv, H=V.hdr; const L=invLinhasSaida();
+  const s=[`<?xml version="1.0" encoding="UTF-8"?>`,`<StockFile xmlns:doc="urn:schemas-basda-org:schema-extensions:documentation" xmlns="${invX(H.ns||'urn:StockFile:PT_2_01')}" xmlns:ns="${invX(H.ns||'urn:StockFile:PT_2_01')}" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance">`,`\t<StockHeader>`,`\t\t<FileVersion>${invX(H.ver||'1_02')}</FileVersion>`,`\t\t<TaxRegistrationNumber>${invX(H.nif)}</TaxRegistrationNumber>`,`\t\t<FiscalYear>${invX(H.ano)}</FiscalYear>`,`\t\t<EndDate>${invX(H.end)}</EndDate>`,`\t\t<NoStock>${L.length?'false':'true'}</NoStock>`,`\t</StockHeader>`];
+  for(const x of L) s.push(`\t<Stock>\n\t\t<ProductCategory>${invX(x.cat)}</ProductCategory>\n\t\t<ProductCode>${invX(String(x.code).trim())}</ProductCode>\n\t\t<ProductDescription>${invX(String(x.desc).trim())}</ProductDescription>\n\t\t<ProductNumberCode>${invX(String(x.num).trim()||String(x.code).trim())}</ProductNumberCode>\n\t\t<ClosingStockQuantity>${invQ(x.q)}</ClosingStockQuantity>\n\t\t<UnitOfMeasure>${invX(x.un)}</UnitOfMeasure>\n\t</Stock>`);
+  s.push('</StockFile>'); return s.join('\n'); }
+function invCsv(){ const V=S.inv; const d=V.delim||';'; const q=v=>{ const t=String(v==null?'':v); return t.includes(d)||t.includes('"')?'"'+t.replace(/"/g,'""')+'"':t; };
+  const out=['ProductCategory;ProductCode;ProductDescription;ProductNumberCode;ClosingStockQuantity;UnitOfMeasure'.split(';').join(d)];
+  for(const x of invLinhasSaida()) out.push([x.cat,String(x.code).trim(),String(x.desc).trim(),String(x.num).trim()||String(x.code).trim(),invQ(x.q).replace('.',d===';'?',':'.'),x.un].map(q).join(d));
+  const txt=out.join('\r\n')+'\r\n'; if((V.enc||'')==='utf-8') return new Blob([txt],{type:'text/csv;charset=utf-8'});
+  const b=new Uint8Array(txt.length); const W={8364:128,8218:130,402:131,8222:132,8230:133,8224:134,8225:135,710:136,8240:137,352:138,8249:139,338:140,381:142,8216:145,8217:146,8220:147,8221:148,8226:149,8211:150,8212:151,732:152,8482:153,353:154,8250:155,339:156,382:158,376:159};
+  for(let i=0;i<txt.length;i++){ const c=txt.charCodeAt(i); b[i]=c<128||(c>=160&&c<256)?c:(W[c]||63); } return new Blob([b],{type:'text/csv;charset=windows-1252'}); }
+function invNomeSaida(ext){ const V=S.inv; return `Inventario_${V.hdr.ano||''}_${(V.empresa||V.hdr.nif||'empresa').replace(/[^A-Za-z0-9]+/g,'_')}_corrigido.${ext}`; }
+function invExportar(fmt){ const V=S.inv; const ch=invValidar(V); const errs=V.L.filter(x=>!(V.semZero&&!(x.q>0))&&x.f.some(([t])=>t==='err'));
+  if(!/^\d{9}$/.test(V.hdr.nif)) return toast('Indique o NIF da empresa (9 dígitos).','err'); if(!/^\d{4}$/.test(String(V.hdr.ano))) return toast('Indique o ano do inventário.','err'); if(!/^\d{4}-\d{2}-\d{2}$/.test(V.hdr.end)) return toast('Indique a data do inventário (AAAA-MM-DD).','err');
+  if(errs.length&&!confirm(`Há ${errs.length} artigo(s) com erros que a AT pode recusar (códigos duplicados, categoria ou unidade em falta…).\n\nGerar o ficheiro mesmo assim?`)) return;
+  if(fmt==='xml') download(new Blob([invXml()],{type:'application/xml'}),invNomeSaida('xml')); else download(invCsv(),invNomeSaida('csv'));
+  invLog(`Gerado ficheiro ${fmt.toUpperCase()} com ${invLinhasSaida().length} artigos`); try{ fxMarca({nif:V.hdr.nif,ano:V.hdr.ano},'inv'); }catch(e){} invRender(); }
+function invPdf(){ const V=S.inv; const T=invTotais(V); const A=V.alvo||{}; const hoje=new Date().toLocaleDateString('pt-PT'); const cats=Object.keys(T).sort();
+  const alt=V.L.filter(x=>x.cat!==x.cat0||x.un!==x.un0||Math.abs((x.q||0)-(x.q0||0))>1e-9);
+  const h=`<div class="hdr"><div><h1>Inventário a comunicar à AT · ${esc(V.hdr.ano)}</h1><div class="sub">${esc(V.empresa||'')} · NIF ${esc(V.hdr.nif)} · inventário a ${esc(dtPT(V.hdr.end))} · ficheiro original «${esc(V.nome)}»</div></div></div>
+   <h2>Resumo por categoria</h2><table><thead><tr><th>Categoria</th><th>Artigos</th><th>Quantidade total</th><th>Valor do inventário</th><th>Contabilidade</th><th>Diferença</th></tr></thead><tbody>${cats.map(c=>`<tr><td>${esc(c)} · ${esc((INV_CAT[c]||['?'])[0])}</td><td>${n0(T[c].n)}</td><td>${n2(T[c].q)}</td><td>${T[c].v?rcE(T[c].v)+' €':'—'}${T[c].sc?` <i>(${T[c].sc} sem custo)</i>`:''}</td><td>${A[c]!=null?rcE(A[c])+' €':'—'}</td><td>${A[c]!=null&&T[c].v?rcE(r2(T[c].v-A[c]))+' €':'—'}</td></tr>`).join('')}</tbody></table>
+   <p>${Object.entries(V.alvoFonte||{}).map(([k,f])=>`Valor da categoria ${esc(k)}: ${esc(f)}.`).join(' ')}</p>
+   <h2>Alterações feitas ao ficheiro do cliente</h2><p>${n0(alt.length)} artigo(s) alterados (categoria, unidade ou quantidade).</p><ul>${V.log.map(l=>`<li>${esc(l.em)} — ${esc(l.t)}</li>`).join('')||'<li>Sem alterações.</li>'}</ul>
+   ${alt.length?`<table><thead><tr><th>Artigo</th><th>Categoria</th><th>Unidade</th><th>Quantidade original</th><th>Quantidade final</th><th>Custo unit.</th><th>Valor</th></tr></thead><tbody>${alt.slice(0,400).map(x=>`<tr><td>${esc(String(x.desc).trim())}</td><td>${esc(x.cat0)}${x.cat!==x.cat0?' → '+esc(x.cat):''}</td><td>${esc(x.un0)}${x.un!==x.un0?' → '+esc(x.un):''}</td><td>${invQ(x.q0).replace('.',',')}</td><td>${invQ(x.q).replace('.',',')}</td><td>${x.cost>0?rcE(x.cost):'—'}</td><td>${x.cost>0?rcE(x.q*x.cost):'—'}</td></tr>`).join('')}</tbody></table>${alt.length>400?`<p>… e mais ${alt.length-400} artigos.</p>`:''}`:''}
+   <p style="margin-top:8mm">As quantidades comunicadas devem corresponder à contagem física. Documento de trabalho para o processo da empresa — ${esc(hoje)}.</p><p><b>${esc(CFG.responsavel||'')}</b><br>Contabilista Certificado — Inscrito na OCC 46003</p>`;
+  agWin(`<!DOCTYPE html><html><head><meta charset="utf-8"><title>Inventário ${esc(V.hdr.ano)} — ${esc(V.empresa||V.hdr.nif)}</title><style>${AG_CSS||''} body{font-family:Arial,sans-serif;font-weight:700;color:#000;margin:12mm} h1{font-size:17pt;margin:0;color:#0B1F3A} h2{font-size:12pt;color:#0B1F3A;border-left:4px solid #C9A227;padding-left:6px;margin:6mm 0 2mm} .sub{font-size:9pt;margin-top:2px} .hdr{border-bottom:2px solid #C9A227;padding-bottom:3mm} table{width:100%;border-collapse:collapse;font-size:8.5pt} th{background:#0B1F3A;color:#fff;text-align:left;padding:3px 5px} td{border-bottom:1px solid #999;padding:3px 5px} li{font-size:9pt}</style></head><body>${h}</body></html>`,'inventario'); }
+
+// ---------- ecrã ----------
+function invFiltra(x){ const V=S.inv; const q=invN(V.busca||''); if(q&&!invN(x.desc+' '+x.code).includes(q)) return false; if(V.fCat&&x.cat!==V.fCat) return false; if(V.fAl==='al'&&!x.f.length) return false; if(V.fAl==='err'&&!x.f.some(([t])=>t==='err')) return false; if(V.fAl==='sc'&&x.cost>0) return false; return true; }
+async function invCarregar(){ const inp=document.createElement('input'); inp.type='file'; inp.accept='.csv,.xml,.txt';
+  inp.onchange=async()=>{ const f=inp.files[0]; if(!f) return; toast('A ler o inventário…'); try{ const R=await invLer(f); if(R.erros.length) return toast(esc(R.erros.join(' ')),'err');
+      S.inv=Object.assign(R,{log:[],page:0,busca:'',fCat:'',fAl:'',semZero:true,usaCusto:false,alvoM:{},bebTxt:INV_BEB}); S.inv.beb=invBebRe(S.inv.bebTxt);
+      try{ await empLoad(); }catch(e){} if(!S.inv.hdr.nif&&S.ap&&S.ap.nif) S.inv.hdr.nif=S.ap.nif; if(!S.inv.hdr.ano) S.inv.hdr.ano=String(new Date().getFullYear()-1); if(!S.inv.hdr.end) S.inv.hdr.end=S.inv.hdr.ano+'-12-31';
+      const fe=(S.EMP||{})[S.inv.hdr.nif]; S.inv.empresa=fe?fe.nome:''; invLog(`Carregado «${f.name}» (${R.fmt.toUpperCase()}, ${R.enc}) com ${R.L.length} artigos`); await invAlvos(S.inv); go('inventario'); }
+    catch(e){ console.error(e); toast('Não foi possível ler o ficheiro: '+esc(e.message),'err'); } };
+  inp.click(); }
+RENDER.inventario=async function(){ invRender(); };
+function invRender(){ const el=$('#v-inventario'); if(!el) return; const V=S.inv;
+  if(!V){ el.innerHTML=`<div class="card hero-empty" style="min-height:44vh"><div>${ico('box')}<h2>Inventário para a AT</h2><p>Carregue o ficheiro de inventário que o cliente lhe enviou (CSV ou XML no formato da AT). O AuditNux valida-o, ajuda a corrigir categorias, unidades e códigos, valoriza os artigos e acerta as quantidades ao valor real da contabilidade — e gera o ficheiro corrigido pronto a submeter no Portal das Finanças.</p><button class="btn pri" id="ivLoad">${ico('upload')} Carregar inventário (CSV ou XML)</button><p class="hint" style="margin-top:10px">O ficheiro é tratado só neste computador; nada é guardado na nuvem.</p></div></div>`; $('#ivLoad').onclick=invCarregar; return; }
+  invValidar(V); const T=invTotais(V); const A=V.alvo||{}; const cats=[...new Set([...Object.keys(T),...Object.keys(A)])].filter(k=>INV_CAT[k]).sort();
+  const F=V.L.filter(invFiltra); const PS=100; const pages=Math.max(1,Math.ceil(F.length/PS)); V.page=Math.min(V.page,pages-1); const P=F.slice(V.page*PS,V.page*PS+PS);
+  const tag=t=>({err:'b-crit',warn:'b-warn',info:'b-info',sug:'b-acc'}[t]||'b-info');
+  const cn=V.cnt||{}; const empOpt=(S._uni||[]).length?'':'';
+  el.innerHTML=`
+  <div class="card"><div class="toolbar" style="margin:0;gap:10px;align-items:flex-end;flex-wrap:wrap">
+    <label class="fld" style="min-width:260px;flex:1">Empresa<input class="inp" id="ivEmp" value="${esc(V.empresa||'')}" placeholder="Nome da empresa"></label>
+    <label class="fld" style="max-width:150px">NIF<input class="inp mono" id="ivNif" value="${esc(V.hdr.nif)}"></label>
+    <label class="fld" style="max-width:110px">Ano<input class="inp mono" id="ivAno" value="${esc(V.hdr.ano)}"></label>
+    <label class="fld" style="max-width:170px">Data do inventário<input class="inp" type="date" id="ivEnd" value="${esc(V.hdr.end)}"></label>
+    <div class="row" style="gap:6px"><button class="btn" id="ivNovo">${ico('upload')} Outro ficheiro</button></div></div>
+    <p class="hint" style="margin:8px 0 0">«${esc(V.nome)}» · ${V.fmt.toUpperCase()} · ${esc(V.enc)} · <b>${n0(V.L.length)}</b> artigos · erros <b class="st-crit">${n0(cn.err||0)}</b> · avisos <b class="st-warn">${n0(cn.warn||0)}</b> · sugestões <b>${n0(cn.sug||0)}</b> · espaços a mais <b>${n0(cn.info||0)}</b></p></div>
+
+  <div class="card" style="margin-top:12px"><h3>${ico('scale')} Valor do inventário × contabilidade</h3>
+    <div class="tbl-wrap"><table class="t"><thead><tr><th>Categoria</th><th class="num">Artigos</th><th class="num">Sem custo</th><th class="num">Valor do inventário</th><th class="num">Valor real (contabilidade)</th><th class="num">Diferença</th><th></th></tr></thead><tbody>
+    ${cats.map(c=>{ const t=T[c]||{n:0,v:0,sc:0}; const a=A[c]; const d=a!=null&&t.v?r2(t.v-a):null; return `<tr><td><b>${esc(c)}</b> · ${esc(INV_CAT[c][0])} <span class="hint">(${INV_CAT[c][1]})</span></td><td class="num">${n0(t.n)}</td><td class="num">${t.sc?`<span class="st-warn">${n0(t.sc)}</span>`:'0'}</td><td class="num">${t.v?eur(t.v):'—'}</td><td class="num"><input class="inp mono" data-ivalvo="${c}" value="${a!=null?String(a).replace('.',','):''}" style="max-width:130px;text-align:right" placeholder="valor"><div class="hint" style="text-transform:none">${esc((V.alvoFonte||{})[c]||'indique o valor')}</div></td><td class="num">${d==null?'—':`<b class="${Math.abs(d)<0.01?'st-ok':'st-warn'}">${eur(d)}</b>`}</td><td>${t.v&&a>0?`<button class="btn sm gold" data-ivacerta="${c}">${ico('wrench')} Acertar ao valor real</button>`:''}</td></tr>`; }).join('')}</tbody></table></div>
+    <label class="lx-it" style="margin-top:6px"><input type="checkbox" id="ivSoF" ${V.soF?'checked':''}><span>Acertar só os artigos do filtro atual (por omissão: todos os artigos valorizados da categoria)</span></label>
+    <p class="hint">O acerto multiplica as quantidades pelo mesmo fator; nas unidades inteiras (UNI, CX, DUZ…) arredonda à unidade e o resíduo é acertado num artigo em KG/LT. As quantidades devem refletir a contagem física — use com critério.</p></div>
+
+  <div class="card" style="margin-top:12px"><h3>${ico('percent')} Custos dos artigos</h3><div class="row" style="gap:8px;flex-wrap:wrap;align-items:flex-end">
+    <button class="btn" id="ivCli">${ico('upload')} Lista do cliente (Excel/CSV)</button><button class="btn" id="ivFat">${ico('upload')} Preços das faturas de compra (Excel/CSV)</button>
+    <label class="fld" style="max-width:150px">Margem bruta (%)<input class="inp mono" id="ivMb" value="${esc(V.mb!=null?V.mb:30)}"></label><button class="btn" id="ivVen">${ico('chart')} Estimar pelo SAF-T de vendas</button>
+    <label class="lx-it"><input type="checkbox" id="ivSobre"><span>Substituir custos já indicados</span></label></div>
+    <p class="hint">A lista do cliente ou das faturas precisa de uma coluna de código ou descrição e outra de custo unitário (ou valor e quantidade). A estimativa usa o preço médio de venda de cada artigo no SAF-T de faturação de ${esc(V.hdr.ano)} menos a margem indicada. Também pode escrever o custo em cada linha.</p></div>
+
+  <div class="card" style="margin-top:12px"><h3>${ico('wrench')} Correções em massa</h3><div class="row" style="gap:8px;flex-wrap:wrap;align-items:flex-end">
+    <button class="btn" id="ivTrim">Limpar espaços (${n0(cn.info||0)})</button><button class="btn" id="ivDup">Juntar códigos duplicados</button>
+    <button class="btn" id="ivGrKg">GR → KG (mantém quantidade)</button><button class="btn" id="ivGrKg2">GR → KG (÷ 1000)</button>
+    <label class="fld" style="flex:1;min-width:260px">Palavras (separadas por vírgulas)<input class="inp" id="ivKw" value="${esc(V.bebTxt||'')}"></label>
+    <label class="fld" style="max-width:120px">Categoria<select class="inp" id="ivKwC">${Object.keys(INV_CAT).map(k=>`<option ${k==='M'?'selected':''}>${k}</option>`).join('')}</select></label><button class="btn gold" id="ivKwOk">Aplicar às descrições</button>
+    <label class="fld" style="max-width:150px">Categoria do filtro<select class="inp" id="ivFC2"><option value="">—</option>${Object.keys(INV_CAT).map(k=>`<option>${k}</option>`).join('')}</select></label><button class="btn" id="ivFCok">Aplicar aos filtrados (${n0(F.length)})</button></div></div>
+
+  <div class="card" style="margin-top:12px"><div class="toolbar" style="margin:0 0 8px;gap:8px;flex-wrap:wrap">
+    <input class="inp grow" id="ivQ" placeholder="Procurar artigo…" value="${esc(V.busca||'')}"><select class="inp" id="ivFCat"><option value="">Todas as categorias</option>${Object.keys(INV_CAT).map(k=>`<option value="${k}" ${V.fCat===k?'selected':''}>${k} · ${esc(INV_CAT[k][0])}</option>`).join('')}</select>
+    <select class="inp" id="ivFAl"><option value="">Todos os artigos</option><option value="al" ${V.fAl==='al'?'selected':''}>Com alertas</option><option value="err" ${V.fAl==='err'?'selected':''}>Só erros</option><option value="sc" ${V.fAl==='sc'?'selected':''}>Sem custo</option></select>
+    <span class="hint">${n0(F.length)} artigos · página ${V.page+1} de ${pages}</span><button class="btn sm" id="ivPp" ${V.page?'':'disabled'}>‹</button><button class="btn sm" id="ivPn" ${V.page<pages-1?'':'disabled'}>›</button></div>
+    <div class="tbl-wrap" style="max-height:none"><table class="t"><thead><tr><th>Cat.</th><th>Código</th><th>Descrição</th><th class="num">Quantidade</th><th>Unid.</th><th class="num">Custo unit.</th><th class="num">Valor</th><th>Alertas</th></tr></thead><tbody>
+    ${P.map(x=>`<tr><td><select class="inp" data-ivc="${x.i}" style="padding:3px 6px">${Object.keys(INV_CAT).map(k=>`<option ${x.cat===k?'selected':''}>${k}</option>`).join('')}${INV_CAT[x.cat]?'':`<option selected>${esc(x.cat||'?')}</option>`}</select></td><td class="mono" style="max-width:180px;overflow:hidden;text-overflow:ellipsis">${esc(x.code)}</td><td>${esc(x.desc)}</td>
+      <td class="num"><input class="inp mono" data-ivq="${x.i}" value="${isNaN(x.q)?'':invQ(x.q).replace('.',',')}" style="max-width:100px;text-align:right;padding:3px 6px">${Math.abs((x.q||0)-(x.q0||0))>1e-9?`<div class="hint">era ${invQ(x.q0).replace('.',',')}</div>`:''}</td>
+      <td><input class="inp" data-ivu="${x.i}" value="${esc(x.un)}" style="max-width:70px;padding:3px 6px"></td>
+      <td class="num"><input class="inp mono" data-ivp="${x.i}" value="${x.cost>0?String(x.cost).replace('.',','):''}" style="max-width:100px;text-align:right;padding:3px 6px" title="${esc(x.src||'')}"></td><td class="num">${x.cost>0&&x.q>0?eur(x.q*x.cost):'—'}</td>
+      <td>${x.f.map(([t,m])=>`<span class="badge ${tag(t)}" style="margin:1px">${esc(m)}</span>`).join('')}</td></tr>`).join('')||'<tr><td colspan="8" class="hint">Nenhum artigo com este filtro.</td></tr>'}</tbody></table></div></div>
+
+  <div class="card" style="margin-top:12px"><h3>${ico('down')} Gerar ficheiro para a AT</h3><div class="row" style="gap:8px;flex-wrap:wrap;align-items:center">
+    <button class="btn gold" id="ivXml">${ico('down')} Ficheiro XML</button><button class="btn" id="ivCsv">${ico('down')} Ficheiro CSV (${esc(V.enc==='utf-8'?'UTF-8':'Windows-1252')})</button><button class="btn" id="ivPdf">${ico('pdf')} Resumo em PDF</button>
+    <label class="lx-it"><input type="checkbox" id="ivZ" ${V.semZero?'checked':''}><span>Excluir artigos com quantidade zero</span></label></div>
+    <p class="hint">Submeta no Portal das Finanças › e-fatura › Comunicação de inventários. O ficheiro corrigido mantém o formato do ficheiro original (StockFile da AT).</p>
+    ${V.log.length?`<details style="margin-top:8px"><summary class="hint" style="cursor:pointer">Registo de alterações (${V.log.length})</summary><ul class="hint">${V.log.map(l=>`<li>${esc(l.em)} — ${esc(l.t)}</li>`).join('')}</ul></details>`:''}</div>`;
+
+  const re=()=>invRender(); const hdr=async()=>{ V.empresa=$('#ivEmp').value.trim(); const n=$('#ivNif').value.replace(/\D/g,''); const a=$('#ivAno').value.replace(/\D/g,''); const mudou=n!==V.hdr.nif||a!==String(V.hdr.ano); V.hdr.nif=n; V.hdr.ano=a; V.hdr.end=$('#ivEnd').value; if(mudou){ const fe=(S.EMP||{})[n]; if(fe&&!V.empresa) V.empresa=fe.nome; await invAlvos(V); re(); } };
+  ['#ivEmp','#ivNif','#ivAno','#ivEnd'].forEach(s=>$(s).onchange=hdr); $('#ivNovo').onclick=invCarregar;
+  $$('[data-ivalvo]',el).forEach(i=>i.onchange=()=>{ const v=invNum(i.value); V.alvoM[i.dataset.ivalvo]=isNaN(v)?null:r2(v); if(isNaN(v)) delete V.alvoM[i.dataset.ivalvo]; invAlvos(V).then(re); });
+  $$('[data-ivacerta]',el).forEach(b=>b.onclick=()=>{ const c=b.dataset.ivacerta; if(confirm(`Acertar as quantidades da categoria ${c} ao valor de ${rcE(A[c])} €?\nFica registado no resumo e pode voltar a carregar o ficheiro original se quiser recomeçar.`)) invAcertar(c,A[c],$('#ivSoF').checked); });
+  $('#ivSoF').onchange=e=>V.soF=e.target.checked;
+  $('#ivCli').onclick=()=>invImportarCustos('lista do cliente'); $('#ivFat').onclick=()=>invImportarCustos('faturas de compra'); $('#ivVen').onclick=()=>{ V.mb=$('#ivMb').value; invEstimarVendas(); };
+  $('#ivTrim').onclick=()=>{ let n=0; for(const x of V.L){ const a=[x.code,x.desc,x.num]; x.code=String(x.code).trim(); x.desc=String(x.desc).trim().replace(/\s+/g,' '); x.num=String(x.num).trim(); if(a[0]!==x.code||a[1]!==x.desc||a[2]!==x.num) n++; } invLog(`Espaços limpos em ${n} artigos`); re(); };
+  $('#ivDup').onclick=()=>{ const m={}; const keep=[]; let n=0; for(const x of V.L){ const k=invN(x.code); if(m[k]&&m[k].cat===x.cat&&invN(m[k].un)===invN(x.un)){ m[k].q=(m[k].q||0)+(x.q||0); n++; } else if(m[k]){ keep.push(x); } else { m[k]=x; keep.push(x); } } V.L=keep; invLog(`Juntados ${n} artigos com código repetido (mesma categoria e unidade)`); if(n) toast(`${n} linhas duplicadas juntas.`,'ok'); else toast('Não há duplicados com a mesma categoria e unidade para juntar.'); re(); };
+  const grkg=div=>{ let n=0; for(const x of V.L){ if(/^(GR|G|GRS|GRAMAS)$/i.test(x.un)&&(div||(x.q>0&&x.q<100))){ x.un='KG'; if(div) x.q=Math.round(x.q/1000*1000)/1000; n++; } } invLog(div?`GR → KG (÷1000) em ${n} artigos`:`Unidade GR → KG (quantidade mantida) em ${n} artigos com quantidade baixa`); re(); };
+  $('#ivGrKg').onclick=()=>grkg(false); $('#ivGrKg2').onclick=()=>{ if(confirm('Converter TODOS os artigos em GR para KG, dividindo a quantidade por 1000?')) grkg(true); };
+  $('#ivKwOk').onclick=()=>{ V.bebTxt=$('#ivKw').value; V.beb=invBebRe(V.bebTxt); const c=$('#ivKwC').value; if(!V.beb) return; let n=0; for(const x of V.L){ if(x.cat!==c&&V.beb.test(' '+invN(x.desc)+' ')){ x.cat=c; n++; } } invLog(`Categoria ${c} aplicada a ${n} artigos por palavra-chave`); toast(`${n} artigos passaram para ${c}.`,'ok'); re(); };
+  $('#ivFCok').onclick=()=>{ const c=$('#ivFC2').value; if(!c) return; let n=0; for(const x of F){ if(x.cat!==c){ x.cat=c; n++; } } invLog(`Categoria ${c} aplicada a ${n} artigos filtrados`); re(); };
+  $('#ivQ').onchange=e=>{ V.busca=e.target.value; V.page=0; re(); }; $('#ivFCat').onchange=e=>{ V.fCat=e.target.value; V.page=0; re(); }; $('#ivFAl').onchange=e=>{ V.fAl=e.target.value; V.page=0; re(); };
+  $('#ivPp').onclick=()=>{ V.page--; re(); }; $('#ivPn').onclick=()=>{ V.page++; re(); };
+  const byI=i=>V.L.find(x=>x.i===+i);
+  $$('[data-ivc]',el).forEach(s=>s.onchange=()=>{ const x=byI(s.dataset.ivc); x.cat=s.value; re(); });
+  $$('[data-ivq]',el).forEach(s=>s.onchange=()=>{ const x=byI(s.dataset.ivq); const v=invNum(s.value); x.q=isNaN(v)?0:v; re(); });
+  $$('[data-ivu]',el).forEach(s=>s.onchange=()=>{ const x=byI(s.dataset.ivu); x.un=s.value.trim().toUpperCase(); re(); });
+  $$('[data-ivp]',el).forEach(s=>s.onchange=()=>{ const x=byI(s.dataset.ivp); const v=invNum(s.value); x.cost=v>0?v:null; x.src=v>0?'indicado à mão':''; if(v>0) V.usaCusto=true; re(); });
+  $('#ivXml').onclick=()=>invExportar('xml'); $('#ivCsv').onclick=()=>invExportar('csv'); $('#ivPdf').onclick=invPdf; $('#ivZ').onchange=e=>{ V.semZero=e.target.checked; };
+}
+document.addEventListener('DOMContentLoaded',()=>{ const ref=$('.nav[data-v="apuramento"]'); if(ref&&!$('.nav[data-v="inventario"]')){ ref.insertAdjacentHTML('afterend',`<div class="nav" data-v="inventario"><svg class="i"><use href="#i-box"/></svg>Inventário AT<span class="badge b-acc">Novo</span></div>`); $('.nav[data-v="inventario"]').onclick=()=>go('inventario'); }
+  if(!$('#v-inventario')) $('.content').insertAdjacentHTML('beforeend','<section class="view" id="v-inventario"></section>'); });
+
+/* =========================================================================
+   1.40 — PACOTE DE FECHO DE CONTAS
+   · Pagamentos por conta (separador próprio, base legal, efetuados à mão)
+   · Fecho de contas (lista por empresa) · Documentos do fecho (relatório de
+     gestão, ata, carta de responsabilidade, anexo, dossier fiscal,
+     conferência da IES e da Modelo 22) · Tesouraria prevista · Orçamento × real
+   · Alertas automáticos no Início
+   ========================================================================= */
+VIEWS.ppc=['Pagamentos por conta','IRC — pagamentos por conta da carteira (arts. 104.º a 107.º CIRC)'];
+VIEWS.fecho=['Fecho de contas','Lista de verificação do encerramento, por empresa'];
+VIEWS.orcamento=['Orçamento × real','Orçamento anual por rubrica e desvios mês a mês'];
+// ---------- armazenamento simples (nuvem do espaço ou local) ----------
+async function kvGet(col,id){ try{ if(S.cloud.on){ const d=await wsCol(col).doc(id).get(); return d.exists?fsDec(d.data()):null; } return (lsGet('auditnux_'+col+'_'+(S.ws||'local'),{})||{})[id]||null; }catch(e){ console.error(e); return null; } }
+async function kvAll(col){ try{ if(S.cloud.on){ const s=await wsCol(col).get(); const o={}; for(const d of s.docs) o[d.id]=fsDec(d.data()); return o; } return lsGet('auditnux_'+col+'_'+(S.ws||'local'),{})||{}; }catch(e){ console.error(e); return {}; } }
+async function kvSet(col,id,v){ try{ const o=JSON.parse(JSON.stringify(v)); if(S.cloud.on){ await wsCol(col).doc(id).set(fsEnc(o)); return true; } const k='auditnux_'+col+'_'+(S.ws||'local'); const all=lsGet(k,{})||{}; all[id]=o; lsSet(k,all); return true; }catch(e){ toast('Não foi possível guardar: '+esc(e.message),'err'); return false; } }
+const fxE=v=>rcE(+v||0)+' €';
+const fxP=v=>v==null||!isFinite(v)?'—':(v*100).toFixed(1).replace('.',',')+'%';
+async function fxAnaliseDe(nif,data,L0){ try{ const L=(L0||await apList()).filter(m=>!m.fixa&&String(m.nif)===String(nif)&&(!data||String(m.data)===data)).sort((a,b)=>String(b.data).localeCompare(String(a.data))); if(!L.length) return null; const st=await apLerRaw(L[0].id); return st?{meta:L[0],ap:apRestore(st)}:null; }catch(e){ return null; } }
+function fxCalc(ap){ const r=apCalc(ap); r._E=ap.existencias; const D=apDR(ap.accounts,r), Bl=apBalanco(ap.accounts,r); return {r,D,Bl,v:Bl.v}; }
+const fxSoma=(A,pre,sinal)=>r2(A.filter(a=>pre.some(p=>a.conta.startsWith(p))).reduce((s,a)=>s+a.saldo,0)*(sinal||1));
+
+/* ---------- índice das análises com mais indicadores (para alertas e lista de fecho) ---------- */
+const _apSave140=apSave; apSave=async function(){ const ok=await _apSave140.apply(this,arguments); try{ if(ok&&S.ap&&S.ap.accounts.length){ const ap=S.ap, id=apId(ap); const {r,D,v}=fxCalc(ap); const F=apFlags(ap.accounts);
+    const L=await apList(); const meta=L.find(m=>m.id===id); if(meta){ Object.assign(meta,{cp:r2(v['=cp']),cap:r2(v.cap),at:r2(v['=at']),vnd:r2(D.vnd),cmv:r2(D.cmv),mb:D.vnd?r2((D.vnd-D.cmv)/D.vnd*10000)/10000:null,rlx:r2(D['=rl']),aF:r2(+ap.existencias.aFinais||0),bF:r2(+ap.existencias.bFinais||0),amort:r2(+ap.existencias.amort||0),amAp:!!F.amAp,cevcAp:!!F.cevcAp,tem32:ap.accounts.some(a=>/^3[2-6]/.test(a.conta)&&Math.abs(a.saldo)>0.005),tem43:ap.accounts.some(a=>/^4[34]/.test(a.conta)&&a.saldo>0.005),acr:ap.accounts.some(a=>a.conta.startsWith('2722')&&a.saldo<-0.005),imp228:ap.accounts.some(a=>/^(219|229|65)/.test(a.conta)&&Math.abs(a.saldo)>0.005)});
+      if(S.cloud.on) await wsCol('apuramentosIdx').doc(id).set(JSON.parse(JSON.stringify(meta))); else { const all=lsGet(apLsKey(),{idx:{},data:{}}); all.idx[id]=meta; localStorage.setItem(apLsKey(),JSON.stringify(all)); } } } }catch(e){ console.error(e); } return ok; };
+
+/* =========================================================================
+   PAGAMENTOS POR CONTA
+   ========================================================================= */
+function ppcRegra(b){ const coleta=+b.coleta||0, ret=+b.ret||0, vn=+b.vn||0, lt=+b.lt||0; const disp=coleta<200; const pct=vn<=500000?.8:.95; const tot=disp?0:r2(Math.max(0,coleta-ret)*pct); const each=r2(tot/3); const pac=b.pacM===1?(+b.pac||0):ppcTiers(lt); return {disp,pct,tot,each,pac:r2(pac),pacE:r2(pac/3)}; }
+async function ppcBase(nif,anoBase,L0){ const o={coleta:null,ret:null,vn:null,lt:null,fonte:''}; const A=await fxAnaliseDe(nif,anoBase+'-12-31',L0);
+  if(A){ const {r,D}=fxCalc(A.ap); o.coleta=r2(Math.max(0,r.irc-(r.dedColeta||0))); o.ret=r2(+((A.ap.ppc||{}).efRet)||0); o.vn=r2(D.vnd); o.lt=r2(Math.max(0,r.lucroTributavel)); o.fonte=`análise de 31/12/${anoBase}`; return o; }
+  const f=(S.EMP||{})[nif]; const I=f&&f.ies&&f.ies[anoBase]; if(I){ o.vn=r2(I.vn||0); o.fonte=`IES ${anoBase} (coleta por indicar)`; } return o; }
+RENDER.ppc=async function(){ const el=$('#v-ppc'); if(!el) return; const hoje=new Date(); const ano=S.ppcAno||hoje.getFullYear(); const ab=ano-1;
+  el.innerHTML=`<div class="card"><div class="empty">A preparar os pagamentos por conta de ${ano}…</div></div>`;
+  let U=[]; try{ U=await empUniverse(); }catch(e){} U=U.filter(o=>((o.f||{}).estado||'ativa')!=='cessada'&&!isENI(o.nif));
+  const dados=(await kvGet('ppc',String(ano)))||{}; const rows=[]; let L0=[]; try{ L0=await apList(); }catch(e){}
+  for(const o of U){ const d=dados[o.nif]||{}; let b=d.base; if(!b||!b.m){ const nb=await ppcBase(o.nif,ab,L0); b=Object.assign({},nb,b&&b.m?b:{}); }
+    const R=ppcRegra(b); rows.push({o,b,R,ef:d.ef||[null,null,null],obs:d.obs||''}); }
+  rows.sort((a,b)=>(b.R.tot-a.R.tot)||String(a.o.nome).localeCompare(String(b.o.nome)));
+  const datas=[fimMes(ano,7),fimMes(ano,9),ano+'-12-15'].map(diaUtil); const tot=[0,0,0], pago=[0,0,0]; for(const x of rows){ for(let i=0;i<3;i++){ tot[i]+=x.R.each; if(x.ef[i]!=null) pago[i]+=+x.ef[i]||0; } }
+  const ativos=rows.filter(x=>x.R.tot>0), semBase=rows.filter(x=>x.b.coleta==null);
+  el.innerHTML=`
+  <div class="card"><div class="toolbar" style="margin:0;gap:10px;align-items:flex-end;flex-wrap:wrap"><label class="fld" style="max-width:130px">Ano dos pagamentos<input class="inp mono" id="ppY" value="${ano}"></label><span class="hint">Base: IRC de ${ab} (Modelo 22 / análise de 31/12/${ab}). Os pagamentos <b>efetuados</b> são sempre indicados à mão.</span><span class="sp"></span><button class="btn" id="ppPdf">${ico('pdf')} Mapa da carteira</button></div></div>
+  <div class="grid g4" style="margin-top:12px">${kpi('Empresas com pagamentos',n0(ativos.length),`de ${n0(rows.length)} na carteira`)}${datas.map((d,i)=>kpi(`${i+1}.º pagamento · ${dtPT(d)}`,eur(tot[i]),`indicados como pagos: ${eur(pago[i])}`)).join('')}</div>
+  ${semBase.length?`<div class="card" style="margin-top:12px"><span class="st-warn">${ico('alert')} ${n0(semBase.length)} empresa(s) sem análise de 31/12/${ab}: indique a coleta à mão na linha (ou guarde a análise de dezembro de ${ab}).</span></div>`:''}
+  <div class="card" style="margin-top:12px"><div class="tbl-wrap" style="max-height:none"><table class="t"><thead><tr><th>Empresa</th><th class="num">Coleta ${ab}</th><th class="num">Retenções</th><th class="num">Vol. negócios</th><th class="num">%</th><th class="num">Cada pagamento</th><th class="num">1.º pago</th><th class="num">2.º pago</th><th class="num">3.º pago</th><th></th></tr></thead><tbody>
+  ${rows.map((x,i)=>`<tr><td><b>${esc(x.o.nome||x.o.nif)}</b><div class="hint">${esc(x.o.nif)} · ${esc(x.b.fonte||'por indicar')}</div></td>
+    <td class="num"><input class="inp mono" data-pb="${i}|coleta" value="${x.b.coleta!=null?String(x.b.coleta).replace('.',','):''}" style="max-width:110px;text-align:right"></td>
+    <td class="num"><input class="inp mono" data-pb="${i}|ret" value="${x.b.ret!=null?String(x.b.ret).replace('.',','):''}" style="max-width:100px;text-align:right"></td>
+    <td class="num"><input class="inp mono" data-pb="${i}|vn" value="${x.b.vn!=null?String(x.b.vn).replace('.',','):''}" style="max-width:120px;text-align:right"></td>
+    <td class="num">${x.R.disp?'<span class="hint">dispensa</span>':Math.round(x.R.pct*100)+'%'}</td><td class="num"><b>${x.R.each?eur(x.R.each):'—'}</b>${x.R.pac?`<div class="hint">+ adicional ${eur(x.R.pacE)}</div>`:''}</td>
+    ${[0,1,2].map(k=>`<td class="num"><input class="inp mono" data-pe="${i}|${k}" value="${x.ef[k]!=null?String(x.ef[k]).replace('.',','):''}" placeholder="${x.R.each?'—':''}" style="max-width:100px;text-align:right"></td>`).join('')}
+    <td><button class="btn sm" data-pc="${i}" ${x.R.tot?'':'disabled'} title="Carta ao cliente">${ico('file')}</button></td></tr>`).join('')}</tbody></table></div>
+    <p class="hint" style="margin-top:8px">Altere a coleta, as retenções ou o volume de negócios quando forem diferentes da Modelo 22 entregue — fica guardado. Escreva os valores efetivamente pagos de cada prestação (guia paga).</p></div>
+  <div class="card" style="margin-top:12px"><h3>${ico('book')} Base legal</h3><ul class="hint" style="margin:4px 0 0 18px;line-height:1.6">
+    <li><b>Art. 104.º CIRC</b> — três pagamentos por conta, em julho, setembro e até 15 de dezembro do próprio ano. Não há lugar a pagamentos por conta quando o imposto do período anterior é inferior a 200 €.</li>
+    <li><b>Art. 105.º CIRC</b> — calculados com base no imposto liquidado no período anterior (coleta), deduzido das retenções na fonte: <b>80%</b> se o volume de negócios do período anterior for até 500 000 €, <b>95%</b> se for superior; repartido em três montantes iguais.</li>
+    <li><b>Art. 105.º-A CIRC</b> — pagamento adicional por conta só quando o lucro tributável do período anterior excede 1 500 000 € (2,5% / 4,5% / 8,5% por escalões).</li>
+    <li><b>Art. 107.º CIRC</b> — o 3.º pagamento pode deixar de ser efetuado ou ser limitado quando os pagamentos já feitos igualam ou excedem o imposto devido do período; se o imposto final ficar acima em mais de 20% do que seria devido, há juros compensatórios.</li></ul>
+    <p class="hint">Confirme sempre os valores com a guia no Portal das Finanças (e-balcão / IRC › Pagamentos por conta).</p></div>`;
+  $('#ppY').onchange=e=>{ S.ppcAno=+e.target.value||ano; RENDER.ppc(); };
+  const guarda=async()=>{ const o={}; for(const x of rows) o[x.o.nif]={base:Object.assign({},x.b),ef:x.ef,obs:x.obs}; await kvSet('ppc',String(ano),o); };
+  $$('[data-pb]',el).forEach(i=>i.onchange=async()=>{ const [k,c]=i.dataset.pb.split('|'); const x=rows[+k]; const v=invNum(i.value); x.b[c]=isNaN(v)?null:r2(v); x.b.m=1; x.b.fonte='indicado à mão'; await guarda(); RENDER.ppc(); });
+  $$('[data-pe]',el).forEach(i=>i.onchange=async()=>{ const [k,c]=i.dataset.pe.split('|'); const x=rows[+k]; const v=invNum(i.value); x.ef[+c]=isNaN(v)?null:r2(v); await guarda(); toast(`${ico('save')} Pagamento indicado.`,'ok'); });
+  $$('[data-pc]',el).forEach(b=>b.onclick=()=>ppcCarta(rows[+b.dataset.pc],ano,datas));
+  $('#ppPdf').onclick=()=>agWin(fxDoc(`Pagamentos por conta de ${ano}`,`Carteira · base IRC de ${ab}`,`<table><thead><tr><th>Empresa</th><th>NIF</th><th>Coleta ${ab}</th><th>Cada pagamento</th>${datas.map((d,i)=>`<th>${i+1}.º (${dtPT(d)})</th>`).join('')}</tr></thead><tbody>${ativos.map(x=>`<tr><td>${esc(x.o.nome||'')}</td><td>${esc(x.o.nif)}</td><td>${fxE(x.b.coleta)}</td><td>${fxE(x.R.each)}</td>${[0,1,2].map(k=>`<td>${x.ef[k]!=null?'pago '+fxE(x.ef[k]):'por pagar'}</td>`).join('')}</tr>`).join('')}<tr class="t"><td colspan="3">Total</td><td>${fxE(tot[0])}</td>${pago.map(p=>`<td>${fxE(p)}</td>`).join('')}</tr></tbody></table>`),'ppc'); };
+function ppcCarta(x,ano,datas){ const g=esc(CFG.gabinete||'Dafilgest — Gabinete de Contabilidade'); const hoje=new Date().toLocaleDateString('pt-PT');
+  agWin(fxDoc(`Pagamentos por conta de IRC — ${ano}`,`${esc(x.o.nome||'')} · NIF ${esc(x.o.nif)}`,`<p>Exmos. Senhores,</p><p>Nos termos dos artigos 104.º e 105.º do Código do IRC, a empresa deve efetuar em ${ano} os seguintes pagamentos por conta, calculados com base no imposto do período de ${ano-1} (coleta de ${fxE(x.b.coleta)}${+x.b.ret?`, deduzida de retenções na fonte de ${fxE(x.b.ret)}`:''}, × ${Math.round(x.R.pct*100)}%):</p>
+  <table><thead><tr><th>Prestação</th><th>Prazo de pagamento</th><th>Valor</th></tr></thead><tbody>${datas.map((d,i)=>`<tr><td>${i+1}.º pagamento por conta</td><td>${dtPT(d)}</td><td>${fxE(x.R.each)}</td></tr>`).join('')}<tr class="t"><td colspan="2">Total</td><td>${fxE(x.R.each*3)}</td></tr></tbody></table>
+  ${x.R.pac?`<p>Acresce o pagamento adicional por conta (art. 105.º-A CIRC) de ${fxE(x.R.pacE)} em cada uma das datas.</p>`:''}
+  <p>As guias ficam disponíveis no Portal das Finanças. Caso a atividade de ${ano} indique um imposto inferior aos pagamentos já efetuados, avaliaremos a limitação ou dispensa do 3.º pagamento (art. 107.º CIRC).</p><p>Com os melhores cumprimentos,</p><p><b>${esc(CFG.responsavel||'')}</b><br>Contabilista Certificado — Inscrito na OCC 46003<br>${g}<br>${hoje}</p>`),'carta-ppc'); }
+
+/* ---------- documento HTML comum (impressão forte) ---------- */
+function fxDoc(tit,sub,body){ return `<!DOCTYPE html><html><head><meta charset="utf-8"><title>${esc(tit)}</title><style>${typeof AG_CSS!=='undefined'?AG_CSS:''} body{font-family:Arial,Helvetica,sans-serif;font-weight:700;color:#000;margin:14mm;line-height:1.45;font-size:10.5pt} h1{font-size:17pt;margin:0;color:#0B1F3A} h2{font-size:12.5pt;color:#0B1F3A;border-left:4px solid #C9A227;padding-left:7px;margin:7mm 0 2mm} .sub{font-size:9.5pt;margin-top:3px} .cab{border-bottom:2.5px solid #C9A227;padding-bottom:3mm;margin-bottom:4mm} table{width:100%;border-collapse:collapse;font-size:9.5pt;margin:2mm 0} th{background:#0B1F3A;color:#fff;text-align:left;padding:4px 6px} td{border-bottom:1px solid #8a94a6;padding:4px 6px} tr.t td{border-top:2px solid #0B1F3A;font-weight:800} .ed{background:#FFF6CC;padding:0 3px} p{margin:2mm 0} .ass{margin-top:16mm;display:flex;gap:20mm;flex-wrap:wrap} .ass div{min-width:60mm;border-top:1.5px solid #000;padding-top:2mm;text-align:center}</style></head><body><div class="cab"><h1>${tit}</h1><div class="sub">${sub}</div></div>${body}</body></html>`; }
+
+/* =========================================================================
+   DOCUMENTOS DO FECHO (a partir da análise aberta)
+   ========================================================================= */
+function fxTipo(nome){ const n=ffNorm(nome); return /unipessoal/.test(n)?'unip':/\bs\.?\s?a\.?\b|sociedade anonima/.test(n)?'sa':'lda'; }
+function fxDadosDoc(){ const ap=S.ap; const {r,D,Bl,v}=fxCalc(ap); const A=ap.accounts; const f=(S.EMP||{})[ap.nif]||{}; const dc=Object.assign({gerentes:'',sede:f.morada||'',localAg:'na sede social',dataAg:'',horaAg:'10:00',tipo:fxTipo(ap.empresa),mora:true,qp:true,suc:true,aplic:'rt',div:0,eventos:'Não ocorreram factos relevantes após o termo do exercício que devam ser divulgados.',perspetivas:''},f.docs||{});
+  const ano=String(ap.ano), to=+String(ap.data||'').slice(5,7)||12; const cap=r2(v.cap), cp=r2(v['=cp']), rl=r2(D['=rl']); const rlg=r2(v.rlg||0);
+  // reserva legal: 5% do lucro até a reserva atingir 20% do capital (mín. 2 500 € nas Lda — art. 218.º CSC; art. 295.º nas SA)
+  const limRL=dc.tipo==='sa'?r2(cap*0.2):r2(Math.max(cap*0.2,2500)); const rlReq=rl>0?r2(Math.min(rl*0.05,Math.max(0,limRL-rlg))):0;
+  return {ap,r,D,Bl,v,A,f,dc,ano,to,cap,cp,rl,rlg,rlReq,limRL}; }
+function fxAplic(X){ const {rl,rlReq,dc}=X; if(rl<=0) return [['Resultados transitados',rl]]; const out=[]; if(rlReq>0) out.push(['Reservas legais',rlReq]); let resto=r2(rl-rlReq); const div=Math.min(resto,Math.max(0,+dc.div||0)); if(div>0){ out.push(['Dividendos / lucros a distribuir aos sócios',div]); resto=r2(resto-div); } if(resto>0) out.push([dc.aplic==='or'?'Outras reservas':'Resultados transitados',resto]); return out; }
+function fxGerentes(X){ const g=String(X.dc.gerentes||'').split(/\n|;/).map(s=>s.trim()).filter(Boolean); return g.length?g:['[nome do gerente]']; }
+function fxRelGestao(X){ const {ap,D,v,ano,cap,cp,rl,dc}=X; const R=apRatios(ap,X.r,X.Bl,D); const vnd=D.vnd, eb=D['=ebitda']; const at=v['=at'];
+  let ant=null; try{ const c=ap.comp; if(c&&c.resumo2&&c.accounts2&&c.accounts2.length&&c.fonte!=='ies'){ ant={D:apDR(c.accounts2,null),v:apBalanco(c.accounts2,null).v}; } }catch(e){}
+  const vr=(a,b)=>b?fxP((a-b)/Math.abs(b)):'—'; const ap1=fxAplic(X); const g=fxGerentes(X); const metade=cap>0&&cp<cap/2;
+  return fxDoc(`Relatório de Gestão — exercício de ${ano}`,`${esc(ap.empresa)} · NIF ${esc(ap.nif)}`,`
+  <p>Senhores Sócios,</p><p>Nos termos da lei e dos estatutos, a gerência submete à apreciação o Relatório de Gestão e as contas do exercício de ${ano}.</p>
+  <h2>1. Evolução dos negócios e situação da sociedade</h2><p>No exercício de ${ano} o volume de negócios foi de <b>${fxE(vnd)}</b>${ant?` (${vr(vnd,ant.D.vnd)} face a ${+ano-1}: ${fxE(ant.D.vnd)})`:''}. O resultado operacional antes de depreciações (EBITDA) foi de ${fxE(eb)} e o resultado líquido do exercício foi ${rl>=0?'positivo':'negativo'}, de <b>${fxE(rl)}</b>${ant?` (${fxE(ant.D['=rl'])} em ${+ano-1})`:''}.</p>
+  <table><thead><tr><th>Indicador</th><th>${ano}</th>${ant?`<th>${+ano-1}</th>`:''}</tr></thead><tbody>
+  ${[['Volume de negócios',vnd,ant&&ant.D.vnd],['EBITDA',eb,ant&&ant.D['=ebitda']],['Resultado líquido',rl,ant&&ant.D['=rl']],['Total do ativo',at,ant&&ant.v['=at']],['Capital próprio',cp,ant&&ant.v['=cp']],['Passivo',v['=p'],ant&&ant.v['=p']]].map(x=>`<tr><td>${x[0]}</td><td>${fxE(x[1])}</td>${ant?`<td>${x[2]!=null?fxE(x[2]):'—'}</td>`:''}</tr>`).join('')}
+  <tr><td>Autonomia financeira (capital próprio ÷ ativo)</td><td>${fxP(at?cp/at:null)}</td>${ant?`<td>${fxP(ant.v['=at']?ant.v['=cp']/ant.v['=at']:null)}</td>`:''}</tr>
+  <tr><td>Liquidez geral (ativo corrente ÷ passivo corrente)</td><td>${v['=pc']?(v['=ac']/v['=pc']).toFixed(2).replace('.',','):'—'}</td>${ant?`<td>${ant.v['=pc']?(ant.v['=ac']/ant.v['=pc']).toFixed(2).replace('.',','):'—'}</td>`:''}</tr></tbody></table>
+  <h2>2. Situação económica e financeira</h2><p>No final do exercício o ativo total ascendia a ${fxE(at)}, financiado em ${fxP(at?cp/at:null)} por capitais próprios (${fxE(cp)}) e o restante por passivo (${fxE(v['=p'])}), do qual ${fxE(v['=pc'])} de curto prazo. A sociedade dispunha de ${fxE(v.cx)} em caixa e depósitos bancários.</p>
+  ${metade?`<p><b>Perda de metade do capital social (art. 35.º CSC):</b> o capital próprio (${fxE(cp)}) é inferior a metade do capital social (${fxE(cap)}). A gerência informa os sócios desta situação, devendo ser ponderadas medidas como a redução do capital, a realização de entradas para reforço da cobertura do capital ou outras adequadas.</p>`:''}
+  <h2>3. Evolução previsível</h2><p class="ed">${esc(dc.perspetivas||'Para o próximo exercício a gerência prevê dar continuidade à atividade, procurando consolidar o volume de negócios e melhorar a rendibilidade, mantendo uma gestão prudente da tesouraria.')}</p>
+  <h2>4. Factos relevantes após o termo do exercício</h2><p class="ed">${esc(dc.eventos)}</p>
+  <h2>5. Outras informações</h2><ul>${dc.qp?'<li>A sociedade não detém, nem adquiriu ou alienou durante o exercício, quotas ou ações próprias.</li>':''}${dc.suc?'<li>A sociedade não tem sucursais.</li>':''}${dc.mora?'<li>A sociedade não tem dívidas em mora perante o Estado e outros entes públicos, nomeadamente a Autoridade Tributária e a Segurança Social.</li>':''}<li>Não foram concedidas autorizações para negócios entre a sociedade e os seus gerentes, para além dos previstos na lei.</li></ul>
+  <h2>6. Proposta de aplicação de resultados</h2><p>A gerência propõe que o resultado líquido do exercício de ${ano}, no montante de <b>${fxE(rl)}</b>, tenha a seguinte aplicação:</p><table><tbody>${ap1.map(([l,x])=>`<tr><td>${l}</td><td>${fxE(x)}</td></tr>`).join('')}<tr class="t"><td>Total</td><td>${fxE(rl)}</td></tr></tbody></table>
+  <p>${esc(X.dc.sedeLocal||'')}${X.dc.dataRel?esc(dtPT(X.dc.dataRel)):''}</p><p>A Gerência,</p><div class="ass">${g.map(n=>`<div>${esc(n)}</div>`).join('')}</div>
+  <p style="margin-top:8mm;font-size:8.5pt">Nota: as microentidades podem estar dispensadas do relatório de gestão nos termos do CSC, desde que divulguem a informação exigida no anexo — confirmar o enquadramento da sociedade.</p>`); }
+function fxAta(X){ const {ap,ano,cap,rl,dc}=X; const g=fxGerentes(X); const ap1=fxAplic(X); const unip=dc.tipo==='unip'; const dt=dc.dataAg?dtPT(dc.dataAg):'[data]';
+  const ot=`<ol><li>Deliberar sobre o relatório de gestão e as contas do exercício de ${ano};</li><li>Deliberar sobre a proposta de aplicação de resultados;</li><li>Proceder à apreciação geral da administração (gerência) da sociedade.</li></ol>`;
+  const corpo=unip?`<p>No dia ${dt}, pelas ${esc(dc.horaAg)} horas, ${esc(dc.localAg)}${dc.sede?`, sita em ${esc(dc.sede)}`:''}, o sócio único da sociedade <b>${esc(ap.empresa)}</b>, NIPC ${esc(ap.nif)}, com o capital social de ${fxE(cap)}, tomou as seguintes decisões, nos termos do artigo 270.º-E do Código das Sociedades Comerciais, sobre:</p>${ot}`
+   :`<p>No dia ${dt}, pelas ${esc(dc.horaAg)} horas, ${esc(dc.localAg)}${dc.sede?`, sita em ${esc(dc.sede)}`:''}, reuniu a Assembleia Geral da sociedade <b>${esc(ap.empresa)}</b>, NIPC ${esc(ap.nif)}, com o capital social de ${fxE(cap)}, encontrando-se presentes ou representados os sócios titulares da totalidade do capital social, que manifestaram a vontade de que a assembleia se constituísse e deliberasse sobre a seguinte ordem de trabalhos (art. 54.º do CSC):</p>${ot}`;
+  return fxDoc(unip?`Ata — decisões do sócio único`:`Ata da Assembleia Geral`,`${esc(ap.empresa)} · NIPC ${esc(ap.nif)} · aprovação das contas de ${ano}`,`<p>Ata número <span class="ed">____</span></p>${corpo}
+  <p><b>Ponto um:</b> ${unip?'O sócio único decidiu':'Foi deliberado, por unanimidade,'} aprovar o relatório de gestão e as contas do exercício de ${ano}, que apresentam um total de balanço de ${fxE(X.v['=at'])}, um capital próprio de ${fxE(X.cp)} e um resultado líquido de ${fxE(rl)}.</p>
+  <p><b>Ponto dois:</b> ${unip?'O sócio único decidiu':'Foi deliberado, por unanimidade,'} que o resultado líquido do exercício tenha a seguinte aplicação: ${ap1.map(([l,x])=>`${l} — ${fxE(x)}`).join('; ')}.</p>
+  <p><b>Ponto três:</b> ${unip?'O sócio único manifestou':'Foi manifestado'} voto de confiança e louvor à gerência pela forma como exerceu as suas funções durante o exercício.</p>
+  <p>Nada mais havendo a tratar, foi encerrada a ${unip?'sessão':'reunião'}, da qual se lavrou a presente ata que, depois de lida e aprovada, vai ser assinada${unip?' pelo sócio único':' pelos presentes'}.</p><div class="ass">${(unip?['O sócio único']:g).map(n=>`<div>${esc(n)}</div>`).join('')}</div>`); }
+function fxCarta(X){ const {ap,ano}=X; const g=fxGerentes(X); const hoje=new Date().toLocaleDateString('pt-PT');
+  return fxDoc(`Declaração de responsabilidade do órgão de gestão`,`${esc(ap.empresa)} · NIF ${esc(ap.nif)} · demonstrações financeiras de ${ano}`,`<p>Exmo(a). Senhor(a)<br><b>${esc(CFG.responsavel||'')}</b>, Contabilista Certificado — Inscrito na OCC 46003<br>${esc(CFG.gabinete||'')}</p>
+  <p>No âmbito da preparação das demonstrações financeiras da sociedade relativas ao exercício findo em 31 de dezembro de ${ano}, e das declarações fiscais e contributivas daí decorrentes, a gerência declara, de acordo com o seu melhor conhecimento, que:</p><ol>
+  <li>É responsável pela preparação das demonstrações financeiras de acordo com o Sistema de Normalização Contabilística e pelo sistema de controlo interno da sociedade;</li>
+  <li>Foram entregues ao gabinete todos os documentos e registos relativos às operações do exercício, e todas as transações foram registadas;</li>
+  <li>Os inventários existentes em 31/12/${ano} foram contados e valorizados de acordo com a informação entregue, e correspondem a bens que existiam e eram propriedade da sociedade;</li>
+  <li>Os saldos de clientes, fornecedores, bancos e outros terceiros correspondem a créditos e dívidas reais; foram comunicadas as dívidas de cobrança duvidosa conhecidas;</li>
+  <li>Não existem passivos, contingências, garantias prestadas, litígios ou compromissos que não tenham sido comunicados ao gabinete;</li>
+  <li>Os bens do ativo fixo existem, estão afetos à atividade e são propriedade da sociedade (ou estão em locação, conforme contratos entregues);</li>
+  <li>Não ocorreram, após a data do balanço, acontecimentos que obriguem a ajustamentos ou divulgações, além dos comunicados por escrito;</li>
+  <li>Foram cumpridas as obrigações fiscais e contributivas e as remunerações pagas encontram-se refletidas nos registos.</li></ol>
+  <p>Data: <span class="ed">${hoje}</span></p><p>A Gerência,</p><div class="ass">${g.map(n=>`<div>${esc(n)}</div>`).join('')}</div>`); }
+function fxAnexo(X){ const {ap,A,D,v,r,ano,f}=X; const s=(p,sg)=>fxSoma(A,p,sg); const norm=f.normativo||'NCRF-PE'; const aftB=s(['43']), aftD=-s(['438']), aiB=s(['44']), aiD=-s(['448']);
+  const inv={M:s(['32']),P:s(['33']),A:s(['34']),T:s(['36'])}; const v71=-s(['71']), v72=-s(['72']); const fin=r2(v.fin||0), finc=r2(v.finc||0); const pes=D.pes; const n=f.trab&&f.trab.n;
+  return fxDoc(`Anexo às demonstrações financeiras — ${ano}`,`${esc(ap.empresa)} · NIF ${esc(ap.nif)} · rascunho para rever e completar`,`
+  <h2>1. Identificação da entidade</h2><p>${esc(ap.empresa)}, NIF ${esc(ap.nif)}${f.morada?`, com sede em ${esc(f.morada)}`:''}${f.cae?`, tem como atividade principal a correspondente ao CAE ${esc(f.cae)}`:''}.</p>
+  <h2>2. Referencial contabilístico</h2><p>As demonstrações financeiras foram preparadas de acordo com o Sistema de Normalização Contabilística (SNC), na modalidade <b>${esc(norm)}</b>, no pressuposto da continuidade das operações e do regime do acréscimo.</p>
+  <h2>3. Principais políticas contabilísticas</h2><ul><li><b>Ativos fixos tangíveis e intangíveis</b> — mensurados ao custo de aquisição, deduzido de depreciações acumuladas e perdas por imparidade; depreciados pelo método das quotas constantes, às taxas do Decreto Regulamentar n.º 25/2009, que se consideram representativas da vida útil.</li><li><b>Inventários</b> — mensurados ao menor de custo e valor realizável líquido; custo determinado pelo <span class="ed">custo médio ponderado</span>.</li><li><b>Rédito</b> — reconhecido quando os riscos e vantagens são transferidos (vendas) ou com referência à fase de acabamento (serviços), líquido de descontos e de impostos.</li><li><b>Imposto sobre o rendimento</b> — imposto corrente estimado com base no lucro tributável do exercício.</li></ul>
+  <h2>4. Ativos fixos</h2><table><thead><tr><th></th><th>Valor bruto</th><th>Depreciações acumuladas</th><th>Valor líquido</th></tr></thead><tbody><tr><td>Ativos fixos tangíveis</td><td>${fxE(aftB+aftD)}</td><td>${fxE(-aftD)}</td><td>${fxE(aftB)}</td></tr>${aiB||aiD?`<tr><td>Ativos intangíveis</td><td>${fxE(aiB+aiD)}</td><td>${fxE(-aiD)}</td><td>${fxE(aiB)}</td></tr>`:''}</tbody></table><p>Depreciações e amortizações do exercício: ${fxE(D.dep)}.</p>
+  <h2>5. Inventários</h2><table><tbody>${Object.entries(inv).filter(([,x])=>Math.abs(x)>0.005||(ap.existencias.aFinais&&0)).map(([k,x])=>`<tr><td>${esc(INV_CAT[k][0])}</td><td>${fxE(x)}</td></tr>`).join('')||`<tr><td>Inventários (valor final indicado na análise)</td><td>${fxE((+ap.existencias.aFinais||0)+(+ap.existencias.bFinais||0))}</td></tr>`}</tbody></table><p>Custo das mercadorias vendidas e das matérias consumidas: ${fxE(D.cmv)}.</p>
+  <h2>6. Rédito</h2><table><tbody>${v71?`<tr><td>Vendas</td><td>${fxE(v71)}</td></tr>`:''}${v72?`<tr><td>Prestações de serviços</td><td>${fxE(v72)}</td></tr>`:''}<tr class="t"><td>Volume de negócios</td><td>${fxE(D.vnd)}</td></tr></tbody></table>
+  <h2>7. Imposto sobre o rendimento</h2><p>Imposto estimado do exercício: ${fxE(r.totalImposto)} (IRC ${fxE(r.irc)}, derramas ${fxE((r.derramaMunicipal||0)+(r.derramaEstadual||0))}, tributações autónomas ${fxE(r.totalAutonomas)}). Lucro tributável / prejuízo fiscal: ${fxE(r.lucroTributavel)}.</p>
+  <h2>8. Benefícios dos empregados</h2><p>Gastos com o pessoal: ${fxE(pes)}${n?`. Número de pessoas ao serviço: ${n0(n)}`:''}.</p>
+  <h2>9. Financiamentos obtidos</h2><table><tbody><tr><td>Não corrente</td><td>${fxE(fin)}</td></tr><tr><td>Corrente</td><td>${fxE(finc)}</td></tr></tbody></table>
+  <h2>10. Estado e outros entes públicos</h2><p>Saldo devedor: ${fxE(v.est||0)} · saldo credor: ${fxE(v.estp||0)}. A entidade não tem dívidas em mora ao Estado e à Segurança Social.</p>
+  <h2>11. Capital próprio</h2><p>O capital social, de ${fxE(v.cap)}, encontra-se integralmente realizado. Reservas legais: ${fxE(v.rlg||0)}. Resultados transitados: ${fxE(v.rt||0)}.</p>
+  <h2>12. Acontecimentos após a data do balanço</h2><p class="ed">${esc(X.dc.eventos)}</p>`); }
+function fxDossier(X){ const {ap,r,D,A,ano}=X; const cor=(ap.correcoes||[]).filter(c=>+c.valor>0); const B=fxSoma;
+  const acr=-B(A,['2722']), imp=-B(A,['219','229','239','279']), g65=B(A,['65']), g64=D.dep; const P=ap.ppc||{};
+  return fxDoc(`Dossier fiscal — IRC ${ano}`,`${esc(ap.empresa)} · NIF ${esc(ap.nif)} · processo de documentação fiscal (art. 130.º CIRC)`,`
+  <h2>1. Apuramento do lucro tributável (quadro 07 da Modelo 22)</h2><table><thead><tr><th>Campo</th><th>Correção</th><th>Sentido</th><th>Valor</th><th>Nota explicativa</th></tr></thead><tbody><tr><td></td><td>Resultado contabilístico antes de impostos</td><td></td><td>${fxE(r.resultadoContabilistico)}</td><td></td></tr>
+  ${cor.map(c=>{ const k=c.cat?corCat(c.cat):null; return `<tr><td>${k&&k[7]?esc(k[7]):''}</td><td>${esc(c.desc||(k?k[2]:''))}</td><td>${c.tipo==='acrescimo'?'Acresce':'Deduz'}</td><td>${fxE(c.valor)}</td><td class="${k&&/^(752|775)$/.test(k[7])?'ed':''}">${k&&/^(752|775)$/.test(k[7])?'Indicar a natureza e a base legal desta correção.':esc(k?k[3]:'')}</td></tr>`; }).join('')||'<tr><td colspan="5">Sem correções fiscais.</td></tr>'}
+  <tr class="t"><td></td><td>Lucro tributável / prejuízo fiscal</td><td></td><td>${fxE(r.lucroTributavel)}</td><td></td></tr></tbody></table>
+  <h2>2. Prejuízos fiscais e matéria coletável</h2><table><tbody><tr><td>Prejuízos deduzidos</td><td>${fxE(r.dedPrej&&r.dedPrej.deduzido)}</td></tr><tr><td>Matéria coletável</td><td>${fxE(r.materiaColetavel)}</td></tr><tr><td>Coleta</td><td>${fxE(r.irc)}</td></tr><tr><td>Derrama municipal</td><td>${fxE(r.derramaMunicipal)}</td></tr><tr><td>Derrama estadual</td><td>${fxE(r.derramaEstadual)}</td></tr><tr><td>Tributações autónomas</td><td>${fxE(r.totalAutonomas)}</td></tr><tr class="t"><td>Total estimado de imposto</td><td>${fxE(r.totalImposto)}</td></tr><tr><td>Pagamentos por conta efetuados (indicados à mão)</td><td>${P.efPpcM===1?fxE(P.efPpc):'por indicar'}</td></tr><tr><td>Retenções na fonte</td><td>${fxE(P.efRet)}</td></tr></tbody></table>
+  ${r.autonomas&&r.autonomas.length?`<h2>3. Tributações autónomas (art. 88.º CIRC)</h2><table><thead><tr><th>Encargo</th><th>Base</th><th>Taxa</th><th>Imposto</th></tr></thead><tbody>${r.autonomas.map(a=>`<tr><td>${esc(a.desc||'—')}</td><td>${fxE(a.base)}</td><td>${fxP(a.taxa+(r.agravamento||0))}</td><td>${fxE(a.base*(a.taxa+(r.agravamento||0)))}</td></tr>`).join('')}</tbody></table>`:''}
+  <h2>4. Especialização dos exercícios e estimativas</h2><table><tbody><tr><td>Acréscimos de gastos — remunerações a liquidar (2722): férias e subsídio de férias</td><td>${fxE(acr)}</td></tr><tr><td>Perdas por imparidade acumuladas (219, 229, 239, 279)</td><td>${fxE(imp)}</td></tr><tr><td>Perdas por imparidade do exercício (65)</td><td>${fxE(g65)}</td></tr><tr><td>Depreciações e amortizações do exercício (64)</td><td>${fxE(g64)}</td></tr></tbody></table>
+  <p style="margin-top:6mm">Documento de trabalho preparado a partir da contabilidade e dos pressupostos da análise. Juntar: mapas de depreciações (modelo 32), mapa de imparidades e provisões, e os documentos de suporte das correções.</p><p><b>${esc(CFG.responsavel||'')}</b><br>Contabilista Certificado — Inscrito na OCC 46003</p>`); }
+async function fxConfIes(X){ const inp=document.createElement('input'); inp.type='file'; inp.accept='.pdf';
+  inp.onchange=async()=>{ const f=inp.files[0]; if(!f) return; toast('A ler a IES…'); let I; try{ I=await iesRead(f); }catch(e){ return toast('Não foi possível ler a IES: '+esc(e.message),'err'); }
+    if(String(I.nif)!==String(X.ap.nif)) return toast(`A IES é do NIF ${esc(I.nif)} e a análise é do NIF ${esc(X.ap.nif)}.`,'err'); const Z=iesResumo(I); const {D,v}=X;
+    const L=[['Vendas e serviços prestados',Z.vn,D.vnd],['CMVMC',Z.cmv,D.cmv],['Fornecimentos e serviços externos',Z.fse,D.fse],['Gastos com o pessoal',Z.pes,D.pes],['EBITDA',Z.ebitda,D['=ebitda']],['Resultado antes de impostos',Z.rai,D['=rai']],['Resultado líquido',Z.rl,D['=rl']],['Total do ativo',Z.ativo,v['=at']],['Inventários',Z.inv,v.inv],['Clientes',Z.cli,v.cli],['Caixa e depósitos',Z.caixa,v.cx],['Capital próprio',Z.cp,v['=cp']],['Capital subscrito',Z.capital,v.cap],['Fornecedores',Z.forn,v.forn],['Total do passivo',Z.passivo,v['=p']]];
+    const ok=L.filter(x=>Math.abs((x[1]||0)-(x[2]||0))<=1).length; await fxMarca(X.ap,'ies',ok===L.length?'ok':'dif');
+    agWin(fxDoc(`Conferência da IES ${esc(I.ano)}`,`${esc(X.ap.empresa)} · NIF ${esc(X.ap.nif)} · ficheiro «${esc(f.name)}»`,`<p><b>${ok} de ${L.length}</b> valores iguais à análise (tolerância de 1 €).</p><table><thead><tr><th>Rubrica</th><th>IES</th><th>Análise / SAF-T</th><th>Diferença</th><th></th></tr></thead><tbody>${L.map(([l,a,b])=>{ const d=r2((a||0)-(b||0)); return `<tr><td>${l}</td><td>${fxE(a)}</td><td>${fxE(b)}</td><td>${fxE(d)}</td><td>${Math.abs(d)<=1?'✓':'⚠'}</td></tr>`; }).join('')}</tbody></table>${I.ano!==String(X.ano)?`<p>⚠ A IES é de ${esc(I.ano)} e a análise é de ${esc(X.ano)}.</p>`:''}<p>As diferenças podem resultar de lançamentos de fecho feitos depois da análise (existências, depreciações, imposto) — confirme antes de submeter.</p>`),'conf-ies'); };
+  inp.click(); }
+function fxConfM22(X){ const {r,D}=X; const C=[['rl','Resultado líquido do período (campo 701)',D['=rl']],['acr','Total de acréscimos (quadro 07)',r.totalAcrescimos],['ded','Total de deduções (quadro 07)',r.totalDeducoes],['lt','Lucro tributável / prejuízo fiscal',r.lucroTributavel],['prej','Prejuízos fiscais deduzidos',r.dedPrej&&r.dedPrej.deduzido],['mc','Matéria coletável',r.materiaColetavel],['col','Coleta (IRC)',r.irc],['ta','Tributações autónomas',r.totalAutonomas],['dm','Derrama municipal',r.derramaMunicipal],['de','Derrama estadual',r.derramaEstadual]];
+  modal(`${ico('scale')} Conferência da Modelo 22`,`<p class="hint" style="margin-top:0">Escreva os valores da Modelo 22 preparada no CentralGest. O AuditNux compara com a análise e assinala as diferenças.</p><div class="grid g2">${C.map(([k,l,v])=>`<label class="fld">${l}<input class="inp mono" data-m22="${k}" style="text-align:right"><span class="hint">análise: ${fxE(v)}</span></label>`).join('')}</div><div id="m22R" style="margin-top:10px"></div>`,`<button class="btn" onclick="closeModal()">Fechar</button><button class="btn gold" id="m22Ok">${ico('check')} Comparar</button>`);
+  $('#m22Ok').onclick=async()=>{ let dif=0,n=0; const rows=C.map(([k,l,v])=>{ const x=invNum($(`[data-m22="${k}"]`).value); if(isNaN(x)) return ''; n++; const d=r2(x-(v||0)); if(Math.abs(d)>1) dif++; return `<tr><td>${l}</td><td class="num">${eur(x)}</td><td class="num">${eur(v||0)}</td><td class="num">${Math.abs(d)<=1?'<span class="st-ok">✓</span>':`<b class="st-warn">${eur(d)}</b>`}</td></tr>`; }).join('');
+    $('#m22R').innerHTML=n?`<div class="tbl-wrap"><table class="t"><thead><tr><th>Campo</th><th class="num">Modelo 22</th><th class="num">Análise</th><th class="num">Diferença</th></tr></thead><tbody>${rows}</tbody></table></div><p class="${dif?'st-warn':'st-ok'}"><b>${dif?dif+' diferença(s) a verificar.':'Tudo confere com a análise.'}</b></p>`:'<p class="hint">Indique pelo menos um valor.</p>'; if(n) await fxMarca(X.ap,'m22',dif?'dif':'ok'); }; }
+async function fxMarca(ap,k,estado){ try{ const id=`${ap.nif}_${ap.ano}`; const o=(await kvGet('fecho',id))||{}; o[k]={s:estado||'ok',em:new Date().toISOString(),por:S.oper||'',auto:1}; await kvSet('fecho',id,o); }catch(e){ console.error(e); } }
+async function fxDocumentos(){ const ap=S.ap; if(!ap||!ap.accounts.length) return toast('Abra primeiro uma análise.','err'); if(!ap.nif) return toast('A análise não tem NIF.','err'); try{ await empLoad(); }catch(e){}
+  const X=fxDadosDoc(); const dc=X.dc; const to=X.to;
+  modal(`${ico('file')} Documentos do fecho — ${esc(ap.empresa)} ${esc(ap.ano)}`,`${to<12?`<p class="st-warn" style="margin-top:0">${ico('alert')} A análise vai até ${esc(GL_MES[to-1])}: os documentos de aprovação de contas devem ser feitos com a análise de dezembro.</p>`:''}
+    <div class="grid g2"><label class="fld">Gerente(s) / administradores (um por linha)<textarea class="inp" id="dcG" rows="3">${esc(dc.gerentes)}</textarea></label>
+    <div><label class="fld">Sede<input class="inp" id="dcS" value="${esc(dc.sede)}"></label><label class="fld">Tipo de sociedade<select class="inp" id="dcT"><option value="lda" ${dc.tipo==='lda'?'selected':''}>Sociedade por quotas</option><option value="unip" ${dc.tipo==='unip'?'selected':''}>Unipessoal (sócio único)</option><option value="sa" ${dc.tipo==='sa'?'selected':''}>Sociedade anónima</option></select></label></div>
+    <label class="fld">Data da assembleia / decisão<input class="inp" type="date" id="dcD" value="${esc(dc.dataAg)}"></label><label class="fld">Hora<input class="inp" id="dcH" value="${esc(dc.horaAg)}"></label>
+    <label class="fld">Dividendos a distribuir (€)<input class="inp mono" id="dcDiv" value="${esc(dc.div||0)}"></label><label class="fld">Resto do resultado<select class="inp" id="dcA"><option value="rt" ${dc.aplic!=='or'?'selected':''}>Resultados transitados</option><option value="or" ${dc.aplic==='or'?'selected':''}>Outras reservas</option></select></label></div>
+    <label class="fld">Evolução previsível (relatório de gestão)<textarea class="inp" id="dcP" rows="2" placeholder="Deixe em branco para o texto-padrão">${esc(dc.perspetivas)}</textarea></label>
+    <label class="fld">Factos relevantes após o termo do exercício<textarea class="inp" id="dcE" rows="2">${esc(dc.eventos)}</textarea></label>
+    <div class="row" style="gap:14px;margin:6px 0"><label class="lx-it"><input type="checkbox" id="dcM" ${dc.mora?'checked':''}><span>Sem dívidas em mora ao Estado e à SS</span></label><label class="lx-it"><input type="checkbox" id="dcQ" ${dc.qp?'checked':''}><span>Sem quotas/ações próprias</span></label><label class="lx-it"><input type="checkbox" id="dcSu" ${dc.suc?'checked':''}><span>Sem sucursais</span></label></div>
+    <p class="hint">Resultado líquido: <b>${eur(X.rl)}</b> · reserva legal proposta: <b>${eur(X.rlReq)}</b> (5% do lucro até 20% do capital${dc.tipo==='sa'?'':', mínimo 2 500 € nas sociedades por quotas'}; reserva atual ${eur(X.rlg)}) · capital próprio ${eur(X.cp)} · capital social ${eur(X.cap)}${X.cap>0&&X.cp<X.cap/2?' · <b class="st-warn">art. 35.º CSC</b>':''}</p>
+    <div class="row" style="gap:8px;flex-wrap:wrap;margin-top:8px"><button class="btn gold" data-dc="rel">${ico('file')} Relatório de gestão</button><button class="btn gold" data-dc="ata">${ico('file')} Ata de aprovação de contas</button><button class="btn" data-dc="carta">${ico('file')} Carta de responsabilidade</button><button class="btn" data-dc="anexo">${ico('book')} Anexo (rascunho)</button><button class="btn" data-dc="dossier">${ico('scale')} Dossier fiscal</button><button class="btn" data-dc="ies">${ico('upload')} Conferir IES (PDF)</button><button class="btn" data-dc="m22">${ico('check')} Conferir Modelo 22</button></div>
+    <p class="hint" style="margin-top:8px">Os dados da gerência, sede e tipo ficam guardados na ficha da empresa. Os campos a amarelo nos documentos são para confirmar/completar antes de assinar.</p>`,`<button class="btn" onclick="closeModal()">Fechar</button>`);
+  const ler=async()=>{ const d={gerentes:$('#dcG').value.trim(),sede:$('#dcS').value.trim(),tipo:$('#dcT').value,dataAg:$('#dcD').value,horaAg:$('#dcH').value.trim()||'10:00',div:invNum($('#dcDiv').value)||0,aplic:$('#dcA').value,perspetivas:$('#dcP').value.trim(),eventos:$('#dcE').value.trim()||dc.eventos,mora:$('#dcM').checked,qp:$('#dcQ').checked,suc:$('#dcSu').checked,localAg:'na sede social'};
+    const f=(S.EMP||{})[ap.nif]||{nif:ap.nif,nome:ap.empresa,ies:{}}; f.docs=d; if(d.sede&&!f.morada) f.morada=d.sede; await empSave(f); return fxDadosDoc(); };
+  $$('[data-dc]',$('#modal')).forEach(b=>b.onclick=async()=>{ const k=b.dataset.dc; const Y=await ler();
+    if(k==='rel'){ agWin(fxRelGestao(Y),'rg'); await fxMarca(ap,'rg'); } else if(k==='ata'){ agWin(fxAta(Y),'ata'); await fxMarca(ap,'ata'); } else if(k==='carta'){ agWin(fxCarta(Y),'carta'); await fxMarca(ap,'carta'); }
+    else if(k==='anexo'){ agWin(fxAnexo(Y),'anexo'); await fxMarca(ap,'anexo'); } else if(k==='dossier'){ agWin(fxDossier(Y),'dossier'); await fxMarca(ap,'dossier'); } else if(k==='ies') fxConfIes(Y); else if(k==='m22'){ fxConfM22(Y); } }); }
+
+/* =========================================================================
+   TESOURARIA PREVISTA (3 meses) — a partir da análise aberta
+   ========================================================================= */
+async function fxTesouraria(){ const ap=S.ap; if(!ap||!ap.accounts.length) return toast('Abra primeiro uma análise.','err'); const {r,D,v}=fxCalc(ap); const A=ap.accounts; const to=+String(ap.data||'').slice(5,7)||12; const ano=+ap.ano;
+  const T=S.tesP||(S.tesP={iva:23,pmr:null,pmp:null}); const vm=D.vnd/to, cm=(D.cmv+D.fse)/to, pm=D.pes/to; const cli=Math.max(0,v.cli||0), forn=Math.max(0,v.forn||0);
+  const pmr=T.pmr!=null?T.pmr:(vm>0?Math.round(cli/(vm*(1+T.iva/100))*30):30), pmp=T.pmp!=null?T.pmp:(cm>0?Math.round(forn/(cm*(1+T.iva/100))*30):30);
+  const ivaD=-fxSoma(A,['2436','2437']); const ivaPag=Math.max(0,ivaD); const ss=Math.max(0,-fxSoma(A,['245'])); const irs=Math.max(0,-fxSoma(A,['242']));
+  let finM=0; try{ await finAutoCalc(ap); const k=Object.assign({},ap.finAuto||{},ap.finCorr||{}); for(const c in k){ const x=k[c]; finM+=(typeof x==='object'?x.v:x)/12; } }catch(e){}
+  const ppcD=(()=>{ try{ return [fimMes(ano+(to>=12?1:0),7),fimMes(ano+(to>=12?1:0),9),(ano+(to>=12?1:0))+'-12-15']; }catch(e){ return []; } })();
+  const meses=[1,2,3].map(i=>{ const d=new Date(Date.UTC(ano,to-1+i,1)); return {y:d.getUTCFullYear(),m:d.getUTCMonth()+1}; });
+  let saldo=r2((v.cx||0)-(v.finc||0)); const rows=[];
+  meses.forEach((M,i)=>{ const rec=r2(i===0?Math.min(cli,cli*30/Math.max(30,pmr))+vm*(1+T.iva/100)*Math.max(0,1-pmr/30)*1:vm*(1+T.iva/100)); const pag=r2(i===0?Math.min(forn,forn*30/Math.max(30,pmp))+cm*(1+T.iva/100)*Math.max(0,1-pmp/30):cm*(1+T.iva/100));
+    const iva=r2(i===0?ivaPag:Math.max(0,(vm-cm)*T.iva/100)); const pes=r2(pm+(i===0?ss+irs:0)); const fin=r2(finM); const ym=`${M.y}-${String(M.m).padStart(2,'0')}`; let irc=0; if(M.m===5&&r.totalImposto>0) irc=r2(Math.max(0,r.totalImposto-(+((ap.ppc||{}).efPpc)||0)-(+((ap.ppc||{}).efRet)||0)));
+    const ini=saldo; const ent=rec; const sai=r2(pag+iva+pes+fin+irc); saldo=r2(ini+ent-sai); rows.push({ym,M,ini,rec,pag,iva,pes,fin,irc,sai,fim:saldo}); });
+  const nome=m=>GL_MES[m.m-1]+' '+m.y;
+  modal(`${ico('chart')} Tesouraria prevista — ${esc(ap.empresa)}`,`<p class="hint" style="margin-top:0">Previsão simples para os 3 meses seguintes à análise (${esc(apDataPT(ap.data))}), a partir dos saldos e da média mensal do período. Ajuste os pressupostos.</p>
+    <div class="row" style="gap:10px;flex-wrap:wrap"><label class="fld" style="max-width:120px">IVA médio (%)<input class="inp mono" id="tsI" value="${T.iva}"></label><label class="fld" style="max-width:170px">Prazo médio de recebimento (dias)<input class="inp mono" id="tsR" value="${pmr}"></label><label class="fld" style="max-width:170px">Prazo médio de pagamento (dias)<input class="inp mono" id="tsP" value="${pmp}"></label></div>
+    <div class="tbl-wrap" style="margin-top:8px"><table class="t"><thead><tr><th></th>${rows.map(x=>`<th class="num">${esc(nome(x.M))}</th>`).join('')}</tr></thead><tbody>
+    <tr><td>Saldo inicial (caixa e bancos − descobertos)</td>${rows.map(x=>`<td class="num">${eur(x.ini)}</td>`).join('')}</tr><tr><td>+ Recebimentos de clientes</td>${rows.map(x=>`<td class="num">${eur(x.rec)}</td>`).join('')}</tr>
+    <tr><td>− Pagamentos a fornecedores (compras e FSE)</td>${rows.map(x=>`<td class="num">${eur(x.pag)}</td>`).join('')}</tr><tr><td>− IVA a entregar</td>${rows.map(x=>`<td class="num">${eur(x.iva)}</td>`).join('')}</tr>
+    <tr><td>− Pessoal (inclui SS e IRS em dívida no 1.º mês)</td>${rows.map(x=>`<td class="num">${eur(x.pes)}</td>`).join('')}</tr><tr><td>− Amortização de financiamentos</td>${rows.map(x=>`<td class="num">${eur(x.fin)}</td>`).join('')}</tr>
+    ${rows.some(x=>x.irc)?`<tr><td>− IRC a pagar (maio)</td>${rows.map(x=>`<td class="num">${eur(x.irc)}</td>`).join('')}</tr>`:''}
+    <tr class="glagg"><td><b>Saldo final previsto</b></td>${rows.map(x=>`<td class="num"><b class="${x.fim<0?'st-crit':'st-ok'}">${eur(x.fim)}</b></td>`).join('')}</tr></tbody></table></div>
+    ${rows.some(x=>x.fim<0)?`<p class="st-warn"><b>${ico('alert')} A previsão aponta para falta de tesouraria — antecipar cobranças, negociar prazos ou linha de crédito.</b></p>`:''}
+    <p class="hint">Bases: vendas médias ${eur(vm)}/mês, compras+FSE ${eur(cm)}/mês, pessoal ${eur(pm)}/mês, clientes ${eur(cli)}, fornecedores ${eur(forn)}, IVA a pagar ${eur(ivaPag)}, SS ${eur(ss)}, IRS retido ${eur(irs)}, financiamentos ${eur(finM)}/mês. Os pagamentos por conta de julho, setembro e dezembro não entram neste horizonte salvo se calharem nestes meses.</p>`,
+    `<button class="btn" onclick="closeModal()">Fechar</button><button class="btn" id="tsPdf">${ico('pdf')} PDF</button>`);
+  ['#tsI','#tsR','#tsP'].forEach(s=>$(s).onchange=()=>{ T.iva=invNum($('#tsI').value)||0; T.pmr=invNum($('#tsR').value); T.pmp=invNum($('#tsP').value); if(isNaN(T.pmr)) T.pmr=null; if(isNaN(T.pmp)) T.pmp=null; fxTesouraria(); });
+  $('#tsPdf').onclick=()=>agWin(fxDoc(`Tesouraria prevista — 3 meses`,`${esc(ap.empresa)} · a partir de ${esc(apDataPT(ap.data))}`,$('#modal .tbl-wrap').innerHTML+`<p>${$('#modal .mb .hint:last-child')?$('#modal .mb .hint:last-child').innerHTML:''}</p>`),'tesouraria'); }
+
+// botões nas Demonstrações
+const _renAp140=RENDER.apuramento; RENDER.apuramento=async function(){ const r=await _renAp140.apply(this,arguments);
+  try{ const bar=$('#v-apuramento .pbar'); const rc=bar&&$('#apRcf',bar); if(rc&&!$('#apDocs',bar)&&S.ap.accounts.length){ rc.insertAdjacentHTML('afterend',`<button class="btn sm gold" id="apDocs" title="Relatório de gestão, ata, carta de responsabilidade, anexo, dossier fiscal e conferência da IES e da Modelo 22">${ico('file')} Documentos do fecho</button><button class="btn sm" id="apTes" title="Previsão de tesouraria para os 3 meses seguintes">${ico('chart')} Tesouraria 3 meses</button>`); $('#apDocs',bar).onclick=fxDocumentos; $('#apTes',bar).onclick=fxTesouraria; } }catch(e){ console.error(e); } return r; };
+
+/* =========================================================================
+   FECHO DE CONTAS — lista por empresa
+   ========================================================================= */
+const FX_ITENS=[['saft','SAF-T 12 meses'],['inv','Inventário à AT'],['exist','Existências'],['dep','Depreciações'],['acr','Acréscimos de férias'],['impar','Imparidades'],['irc','Estimativa IRC'],['ies','IES conferida'],['m22','Modelo 22 conferida'],['rg','Relatório de gestão'],['ata','Ata'],['carta','Carta de responsabilidade']];
+RENDER.fecho=async function(){ const el=$('#v-fecho'); if(!el) return; const hj=new Date(); const ano=String(S.fxAno||(hj.getMonth()<6?hj.getFullYear()-1:hj.getFullYear())); el.innerHTML=`<div class="card"><div class="empty">A preparar o fecho de ${ano}…</div></div>`;
+  let U=[]; try{ U=await empUniverse(); }catch(e){} U=U.filter(o=>((o.f||{}).estado||'ativa')!=='cessada'&&!isENI(o.nif)); const X=await glIndex(); let L=[]; try{ L=await apList(); }catch(e){}
+  const M=await kvAll('fecho'); const rows=U.map(o=>{ const gl=X[o.nif+'_'+ano]; const an=L.filter(m=>!m.fixa&&String(m.nif)===o.nif&&String(m.data)===ano+'-12-31').sort((a,b)=>String(b.guardadoEm).localeCompare(String(a.guardadoEm)))[0]; const man=M[o.nif+'_'+ano]||{};
+    const auto={saft:gl?(+(gl.maxP||0)>=12?'ok':'no'):'no', irc:an?'ok':'no'};
+    if(an&&an.vnd!=null){ auto.exist=an.cevcAp||!an.tem32||an.aF>0||an.bF>0?'ok':'no'; auto.dep=an.amAp||!an.tem43||an.amort>0?'ok':'no'; auto.acr=an.acr?'ok':'?'; auto.impar=an.imp228?'ok':'?'; }
+    const st={}; let ok=0,tot=0; for(const [k] of FX_ITENS){ const m=man[k]; const s=m?(m.s==='na'?'na':m.s==='dif'?'dif':m.s==='no'?'no':'ok'):(auto[k]||'?'); st[k]={s,auto:!m||m.auto,m}; if(s!=='na'){ tot++; if(s==='ok') ok++; } }
+    return {o,st,pct:tot?Math.round(ok/tot*100):0,an}; }).sort((a,b)=>a.pct-b.pct||String(a.o.nome).localeCompare(String(b.o.nome)));
+  const ic={ok:'<span class="st-ok">✓</span>',no:'<span class="st-crit">✗</span>',dif:'<span class="st-warn">≠</span>',na:'<span class="hint">n/a</span>','?':'<span class="hint">?</span>'};
+  const fim=rows.filter(x=>x.pct===100).length;
+  el.innerHTML=`<div class="card"><div class="toolbar" style="margin:0;gap:10px;align-items:flex-end;flex-wrap:wrap"><label class="fld" style="max-width:120px">Exercício<input class="inp mono" id="fxY" value="${ano}"></label><span class="hint"><b>${n0(fim)}</b> de ${n0(rows.length)} empresas com o fecho completo. Clique numa célula para marcar à mão (✓ → n/a → ✗ → automático).</span><span class="sp"></span><button class="btn" id="fxPdf">${ico('pdf')} Mapa do fecho</button></div></div>
+   <div class="card" style="margin-top:12px"><div class="tbl-wrap" style="max-height:none"><table class="t"><thead><tr><th>Empresa</th><th class="num">%</th>${FX_ITENS.map(([,l])=>`<th style="text-align:center;font-size:10px">${esc(l)}</th>`).join('')}</tr></thead><tbody>
+   ${rows.map((x,i)=>`<tr><td><b>${esc(x.o.nome||x.o.nif)}</b><div class="hint">${esc(x.o.nif)}${x.an?' · análise guardada':''}</div></td><td class="num"><b class="${x.pct===100?'st-ok':x.pct>=50?'':'st-warn'}">${x.pct}%</b></td>${FX_ITENS.map(([k])=>`<td style="text-align:center;cursor:pointer" data-fx="${i}|${k}" title="${x.st[k].auto?'automático':'indicado à mão'}${x.st[k].m&&x.st[k].m.em?' · '+new Date(x.st[k].m.em).toLocaleDateString('pt-PT'):''}">${ic[x.st[k].s]||'?'}${x.st[k].auto?'':'<sup>m</sup>'}</td>`).join('')}</tr>`).join('')}</tbody></table></div>
+   <p class="hint" style="margin-top:8px">Automático: SAF-T de contabilidade com 12 meses; análise de 31/12 guardada (estimativa de IRC, existências, depreciações, acréscimos 2722 e imparidades — guarde a análise nesta versão para estes indicadores); IES, Modelo 22, relatório, ata e carta ficam marcados quando são feitos em «Documentos do fecho». «?» = por confirmar.</p></div>`;
+  $('#fxY').onchange=e=>{ S.fxAno=e.target.value; RENDER.fecho(); };
+  $$('[data-fx]',el).forEach(td=>td.onclick=async()=>{ const [i,k]=td.dataset.fx.split('|'); const x=rows[+i]; const id=x.o.nif+'_'+ano; const o=(await kvGet('fecho',id))||{}; const cur=o[k]&&!o[k].auto?o[k].s:null; const nx={null:'ok',ok:'na',na:'no',no:null}[String(cur)];
+    if(nx) o[k]={s:nx,em:new Date().toISOString(),por:S.oper||''}; else delete o[k]; await kvSet('fecho',id,o); RENDER.fecho(); });
+  $('#fxPdf').onclick=()=>agWin(fxDoc(`Fecho de contas ${ano}`,`${esc(CFG.gabinete||'')} · ${n0(fim)} de ${n0(rows.length)} empresas concluídas`,`<table><thead><tr><th>Empresa</th><th>%</th>${FX_ITENS.map(([,l])=>`<th>${esc(l)}</th>`).join('')}</tr></thead><tbody>${rows.map(x=>`<tr><td>${esc(x.o.nome||x.o.nif)}</td><td>${x.pct}%</td>${FX_ITENS.map(([k])=>`<td>${({ok:'✓',no:'✗',dif:'≠',na:'n/a'})[x.st[k].s]||'?'}</td>`).join('')}</tr>`).join('')}</tbody></table>`),'fecho'); };
+
+/* =========================================================================
+   ORÇAMENTO × REAL
+   ========================================================================= */
+const ORC_R=[['vnd','Vendas e serviços prestados',['71','72'],'R'],['orr','Outros rendimentos',['73','74','75','76','77','78','79'],'R'],['cmv','CMVMC',['61'],'G'],['fse','Fornecimentos e serviços externos',['62'],'G'],['pes','Gastos com o pessoal',['63'],'G'],['dep','Depreciações e amortizações',['64'],'G'],['ogs','Outros gastos',['65','66','67','68'],'G'],['jur','Juros e gastos de financiamento',['69'],'G']];
+function orcMes(Y){ const o={}; for(const [k,,pre,t] of ORC_R){ o[k]=Array(12).fill(0); for(const id in (Y&&Y.acc)||{}){ if(!pre.some(p=>id.startsWith(p))) continue; const m=Y.acc[id].m||{}; for(let p=1;p<=12;p++){ const x=m[p]; if(!x) continue; o[k][p-1]+=t==='R'?(x[1]-x[0]):(x[0]-x[1]); } } o[k]=o[k].map(r2); } return o; }
+RENDER.orcamento=async function(){ const el=$('#v-orcamento'); if(!el) return; const X=await glIndex(); const metas=Object.values(X); const cos=new Map(); for(const m of metas){ const c=cos.get(m.nif)||{nif:m.nif,empresa:m.empresa,anos:[]}; c.anos.push(String(m.ano)); cos.set(m.nif,c); }
+  if(!cos.size){ el.innerHTML=`<div class="card hero-empty"><div>${ico('chart')}<h2>Orçamento × real</h2><p>Carregue primeiro o SAF-T de contabilidade das empresas.</p></div></div>`; return; }
+  const sel=S.orcSel||(S.orcSel={nif:(S.ap&&S.ap.nif&&cos.has(S.ap.nif))?S.ap.nif:[...cos.keys()][0],ano:''}); const co=cos.get(sel.nif)||[...cos.values()][0]; sel.nif=co.nif; const anos=co.anos.sort(); if(!sel.ano||!anos.includes(sel.ano)) sel.ano=anos[anos.length-1];
+  const Y=await glLoad(sel.nif+'_'+sel.ano); const Yp=anos.includes(String(+sel.ano-1))?await glLoad(sel.nif+'_'+(+sel.ano-1)):null; const R=orcMes(Y), Rp=Yp?orcMes(Yp):null; const ult=Math.min(12,(Y&&Y.maxP)||12);
+  const id=sel.nif+'_'+sel.ano; const B=(await kvGet('orcamento',id))||{g:5,v:{}}; const anual=k=>{ if(B.v[k]!=null) return +B.v[k]; if(Rp) return r2(Rp[k].reduce((a,b)=>a+b,0)*(1+(+B.g||0)/100)); return 0; };
+  const perfil=k=>{ const base=Rp?Rp[k]:null; const t=base?base.reduce((a,b)=>a+b,0):0; return base&&t>0?base.map(x=>x/t):Array(12).fill(1/12); };
+  const orcM={}; for(const [k] of ORC_R){ const a=anual(k), p=perfil(k); orcM[k]=p.map(x=>r2(a*x)); }
+  const acum=(arr,n)=>r2(arr.slice(0,n).reduce((a,b)=>a+b,0)); const res=(O,n)=>r2(ORC_R.reduce((s,[k,,,t])=>s+(t==='R'?1:-1)*acum(O[k],n),0));
+  el.innerHTML=`<div class="card"><div class="toolbar" style="margin:0;gap:10px;align-items:flex-end;flex-wrap:wrap"><label class="fld" style="flex:1;min-width:260px">Empresa<select class="inp" id="orN">${[...cos.values()].sort((a,b)=>String(a.empresa).localeCompare(String(b.empresa))).map(c=>`<option value="${c.nif}" ${c.nif===sel.nif?'selected':''}>${esc(c.empresa)} · ${c.nif}</option>`).join('')}</select></label><label class="fld">Exercício<select class="inp" id="orA">${anos.map(a=>`<option ${a===sel.ano?'selected':''}>${a}</option>`).join('')}</select></label>
+    <label class="fld" style="max-width:170px">Crescimento sobre ${+sel.ano-1} (%)<input class="inp mono" id="orG" value="${B.g}"></label><span class="hint">Real até ${esc(GL_MES[ult-1])}${Rp?` · orçamento = ${+sel.ano-1} × (1 + crescimento), com o perfil mensal de ${+sel.ano-1}`:' · sem ano anterior: indique o orçamento anual de cada rubrica'}</span><span class="sp"></span><button class="btn" id="orPdf">${ico('pdf')} PDF</button></div></div>
+  <div class="card" style="margin-top:12px"><div class="tbl-wrap"><table class="t"><thead><tr><th>Rubrica</th><th class="num">Orçamento anual</th><th class="num">Orçamento até ${esc(GL_MES[ult-1].slice(0,3))}</th><th class="num">Real até ${esc(GL_MES[ult-1].slice(0,3))}</th><th class="num">Desvio</th><th class="num">Desvio %</th><th class="num">Execução anual</th></tr></thead><tbody>
+  ${ORC_R.map(([k,l,,t])=>{ const o=acum(orcM[k],ult), r=acum(R[k],ult); const d=r2(r-o); const bom=t==='R'?d>=0:d<=0; return `<tr><td>${l}${k==='cmv'?'<div class="hint">apurado no fecho — mensal pode estar a 0</div>':''}</td><td class="num"><input class="inp mono" data-orv="${k}" value="${String(anual(k)).replace('.',',')}" style="max-width:130px;text-align:right"></td><td class="num">${eur(o)}</td><td class="num">${eur(r)}</td><td class="num"><b class="${Math.abs(d)<0.01?'':bom?'st-ok':'st-warn'}">${eur(d)}</b></td><td class="num">${o?fxP(d/Math.abs(o)):'—'}</td><td class="num">${anual(k)?fxP(r/anual(k)):'—'}</td></tr>`; }).join('')}
+  <tr class="glagg"><td><b>Resultado antes de impostos (aproximado)</b></td><td class="num"><b>${eur(res(Object.fromEntries(ORC_R.map(([k])=>[k,orcM[k]])),12))}</b></td><td class="num"><b>${eur(res(orcM,ult))}</b></td><td class="num"><b>${eur(res(R,ult))}</b></td><td class="num"><b>${eur(r2(res(R,ult)-res(orcM,ult)))}</b></td><td></td><td></td></tr></tbody></table></div></div>
+  <div class="card" style="margin-top:12px"><h3>${ico('chart')} Vendas mês a mês — orçamento × real</h3>${rcBars(GL_MES.map(m=>m.slice(0,3)),[{n:'Orçamento',v:orcM.vnd,c:'#A3ACB9'},{n:'Real',v:R.vnd.map((x,i)=>i<ult?x:0),c:'#C9A227'}],{h:190})}</div>`;
+  $('#orN').onchange=e=>{ sel.nif=e.target.value; sel.ano=''; RENDER.orcamento(); }; $('#orA').onchange=e=>{ sel.ano=e.target.value; RENDER.orcamento(); };
+  $('#orG').onchange=async e=>{ B.g=invNum(e.target.value)||0; await kvSet('orcamento',id,B); RENDER.orcamento(); };
+  $$('[data-orv]',el).forEach(i=>i.onchange=async()=>{ const v=invNum(i.value); if(isNaN(v)) delete B.v[i.dataset.orv]; else B.v[i.dataset.orv]=r2(v); await kvSet('orcamento',id,B); RENDER.orcamento(); });
+  $('#orPdf').onclick=()=>agWin(fxDoc(`Orçamento × real ${esc(sel.ano)}`,`${esc(co.empresa)} · NIF ${esc(co.nif)} · real até ${esc(GL_MES[ult-1])}`,$('#v-orcamento .card:nth-child(2) .tbl-wrap').innerHTML.replace(/<input[^>]*value="([^"]*)"[^>]*>/g,'$1')),'orcamento'); };
+
+/* =========================================================================
+   ALERTAS AUTOMÁTICOS NO INÍCIO
+   ========================================================================= */
+const _iniDados140=iniDados; iniDados=async function(){ const D=await _iniDados140.apply(this,arguments);
+  try{ const L=(await apList()).filter(m=>!m.fixa&&m.vnd!=null); const by={}; for(const m of L){ const k=String(m.nif||m.empresa); (by[k]=by[k]||[]).push(m); } const art35=[],neg=[],prej=[],mbq=[];
+    for(const k in by){ const g=by[k].sort((a,b)=>String(b.data).localeCompare(String(a.data))); const m=g[0]; const nm=m.empresa||m.nif;
+      if(m.cap>0&&m.cp<m.cap/2&&m.cp>=0) art35.push(nm); if(m.cp<0) neg.push(nm); if(m.rlx<0) prej.push(nm);
+      const p=g.find(x=>String(x.data).slice(0,4)===String(+String(m.data).slice(0,4)-1)); if(p&&m.mb!=null&&p.mb!=null&&m.mb<p.mb-0.05) mbq.push(nm); }
+    const lst=a=>a.slice(0,5).join(', ')+(a.length>5?'…':''); D.alExtra=[];
+    if(neg.length) D.alExtra.push(['#F87171',`${neg.length} empresa(s) com capital próprio negativo`,lst(neg),'apuramento']);
+    if(art35.length) D.alExtra.push(['#F5B544',`${art35.length} empresa(s) com capital próprio abaixo de metade do capital social (art. 35.º CSC)`,lst(art35),'apuramento']);
+    if(mbq.length) D.alExtra.push(['#E8B931',`${mbq.length} empresa(s) com a margem bruta a cair mais de 5 pontos`,lst(mbq),'apuramento']);
+    if(prej.length) D.alExtra.push(['#A78BFA',`${prej.length} empresa(s) com prejuízo na última análise`,lst(prej),'apuramento']);
+    const hj=new Date(); if(hj.getMonth()>=0&&hj.getMonth()<=5){ D.alExtra.push(['#22D3EE',`Época de fecho de ${hj.getFullYear()-1}`,'Acompanhe empresa a empresa em «Fecho de contas».','fecho']); } }catch(e){ console.error(e); }
+  return D; };
+
+document.addEventListener('DOMContentLoaded',()=>{ const ref=$('.nav[data-v="inventario"]')||$('.nav[data-v="apuramento"]');
+  if(ref&&!$('.nav[data-v="fecho"]')){ ref.insertAdjacentHTML('afterend',`<div class="nav" data-v="fecho"><svg class="i"><use href="#i-check"/></svg>Fecho de contas<span class="badge b-acc">Novo</span></div><div class="nav" data-v="ppc"><svg class="i"><use href="#i-percent"/></svg>Pagamentos por conta<span class="badge b-acc">Novo</span></div><div class="nav" data-v="orcamento"><svg class="i"><use href="#i-chart"/></svg>Orçamento × real<span class="badge b-acc">Novo</span></div>`);
+    ['fecho','ppc','orcamento'].forEach(v=>{ const n=$(`.nav[data-v="${v}"]`); if(n) n.onclick=()=>go(v); }); }
+  for(const v of ['fecho','ppc','orcamento']) if(!$('#v-'+v)) $('.content').insertAdjacentHTML('beforeend',`<section class="view" id="v-${v}"></section>`); });
 </script>
 </body>
 </html>
