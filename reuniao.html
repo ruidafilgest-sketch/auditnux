@@ -1,0 +1,62 @@
+<!DOCTYPE html>
+<html lang="pt-PT"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex,nofollow">
+<title>Confirmação de reunião</title>
+<style>
+*{box-sizing:border-box}body{margin:0;font-family:Arial,Helvetica,sans-serif;background:#0B1F3A;color:#0B1F3A;min-height:100vh;display:flex;align-items:center;justify-content:center;padding:18px}
+.c{background:#fff;max-width:560px;width:100%;border-radius:18px;box-shadow:0 20px 60px rgba(0,0,0,.35);overflow:hidden}
+.h{background:linear-gradient(135deg,#0B1F3A,#16345F);color:#fff;padding:22px 24px;border-bottom:4px solid #C9A227}
+.h small{color:#F3D27A;font-weight:800;letter-spacing:.12em;text-transform:uppercase;font-size:11px}.h h1{margin:6px 0 0;font-size:22px}
+.b{padding:22px 24px}.row{display:flex;gap:12px;padding:10px 0;border-bottom:1px solid #EEF1F6;font-weight:700}.row span{min-width:84px;color:#6B7A90;font-weight:800;font-size:12px;text-transform:uppercase;padding-top:2px}
+.msg{background:#FBF6E6;border-left:4px solid #C9A227;padding:10px 12px;border-radius:8px;margin:12px 0;font-weight:700}
+.btns{display:flex;gap:10px;flex-wrap:wrap;margin-top:18px}button,.a{flex:1;min-width:180px;border:0;border-radius:12px;padding:14px 16px;font-size:15px;font-weight:800;cursor:pointer;text-align:center;text-decoration:none}
+.ok{background:#C9A227;color:#0B1F3A}.al{background:#EEF1F6;color:#0B1F3A}.a{background:#0B1F3A;color:#F3D27A;display:inline-block}
+label{display:block;font-weight:800;font-size:13px;margin:10px 0 4px}input,textarea{width:100%;padding:11px;border:1.5px solid #CBD3DF;border-radius:10px;font:inherit;font-weight:700}
+.st{padding:14px;border-radius:12px;font-weight:800;margin-top:14px}.st.g{background:#E8F6EE;color:#14532D}.st.i{background:#EAF1FD;color:#1E3A8A}.st.w{background:#FDF3E1;color:#7C4A03}
+.f{padding:14px 24px;background:#F6F8FB;font-size:12px;color:#6B7A90;font-weight:700}.hid{display:none}
+</style>
+<script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-app-compat.js"></script>
+<script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore-compat.js"></script>
+</head><body><div class="c"><div class="h"><small id="gab">Reunião</small><h1 id="tit">A carregar…</h1></div><div class="b" id="b"></div><div class="f" id="f">Página segura de confirmação de reunião.</div></div>
+<script>
+const FIREBASE_CONFIG = {
+  apiKey: "AIzaSyCwZhANC6RzfeCnUQldEA7l6PaN50pMLcA",
+  authDomain: "dafilgest-auditnux.firebaseapp.com",
+  projectId: "dafilgest-auditnux",
+  storageBucket: "dafilgest-auditnux.firebasestorage.app",
+  messagingSenderId: "11672772536",
+  appId: "1:11672772536:web:a31cbf0dc84dc75cfe794d"
+};
+const $=s=>document.querySelector(s); const esc=s=>String(s==null?'':s).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+const dtPT=iso=>{ if(!iso) return ''; const [y,m,d]=iso.split('-'); return d+'/'+m+'/'+y; };
+const dia=iso=>{ const [y,m,d]=String(iso).split('-').map(Number); return new Date(y,m-1,d).toLocaleDateString('pt-PT',{weekday:'long',day:'numeric',month:'long',year:'numeric'}); };
+const tok=(new URLSearchParams(location.search).get('t')||'').replace(/[^A-Za-z0-9]/g,'');
+let R=null, ref=null;
+function gcal(r){ const d=r.data.replace(/-/g,''); const [h,m]=r.hora.split(':').map(Number); const ini=new Date(2000,0,1,h,m), fim=new Date(ini.getTime()+(+r.dur||60)*60000); const t=x=>String(x.getHours()).padStart(2,'0')+String(x.getMinutes()).padStart(2,'0')+'00';
+  return 'https://calendar.google.com/calendar/render?action=TEMPLATE&text='+encodeURIComponent(r.assunto+' — '+(r.gabinete||''))+'&dates='+d+'T'+t(ini)+'/'+d+'T'+t(fim)+'&ctz=Europe/Lisbon&location='+encodeURIComponent(r.localTxt||'')+'&details='+encodeURIComponent(r.msg||''); }
+function ics(r){ const d=r.data.replace(/-/g,''); const [h,m]=r.hora.split(':').map(Number); const ini=new Date(2000,0,1,h,m), fim=new Date(ini.getTime()+(+r.dur||60)*60000); const t=x=>String(x.getHours()).padStart(2,'0')+String(x.getMinutes()).padStart(2,'0')+'00'; const e=s=>String(s||'').replace(/[,;\\]/g,m=>'\\'+m).replace(/\n/g,'\\n');
+  const s=['BEGIN:VCALENDAR','VERSION:2.0','PRODID:-//Reuniao//PT','BEGIN:VEVENT','UID:'+tok+'@reuniao','DTSTAMP:'+new Date().toISOString().replace(/[-:]/g,'').slice(0,15)+'Z','DTSTART;TZID=Europe/Lisbon:'+d+'T'+t(ini),'DTEND;TZID=Europe/Lisbon:'+d+'T'+t(fim),'SUMMARY:'+e(r.assunto+' — '+(r.gabinete||'')),'LOCATION:'+e(r.localTxt),'DESCRIPTION:'+e(r.msg),'END:VEVENT','END:VCALENDAR'].join('\r\n');
+  const a=document.createElement('a'); a.href=URL.createObjectURL(new Blob([s],{type:'text/calendar'})); a.download='reuniao_'+r.data+'.ics'; document.body.appendChild(a); a.click(); a.remove(); }
+function mailFallback(r,txt){ return r.mail?`<p style="font-weight:700">Se preferir, responda por email: <a href="mailto:${esc(r.mail)}?subject=${encodeURIComponent('Reunião de '+dtPT(r.data)+' — '+r.empresa)}&body=${encodeURIComponent(txt||'')}">${esc(r.mail)}</a></p>`:''; }
+function render(){ const r=R; $('#gab').textContent=r.gabinete||'Reunião'; $('#tit').textContent=r.assunto||'Reunião';
+  const det=`<div class="row"><span>Empresa</span><div>${esc(r.empresa)}</div></div><div class="row"><span>Data</span><div>${esc(dia(r.data))}</div></div><div class="row"><span>Hora</span><div>${esc(r.hora)}${r.dur?` (cerca de ${esc(r.dur)} min)`:''}</div></div><div class="row"><span>Local</span><div>${esc(r.localTxt)}</div></div>${r.msg?`<div class="msg">${esc(r.msg).replace(/\n/g,'<br>')}</div>`:''}`;
+  const cal=`<div class="btns"><a class="a" href="${gcal(r)}" target="_blank" rel="noopener">Adicionar ao Google Calendar</a><button class="al" id="bIcs">Outlook / telemóvel (.ics)</button></div>`;
+  let st='';
+  if(r.estado==='cancelada') st=`<div class="st w">Esta reunião foi cancelada. Entraremos em contacto para marcar nova data.</div>`;
+  else if(r.resposta==='aceite'||r.estado==='confirmada') st=`<div class="st g">✓ Reunião confirmada. Obrigado!</div>${cal}`;
+  else if(r.resposta==='outra') st=`<div class="st i">Recebemos o seu pedido de outra data${r.propData?`: <b>${esc(dtPT(r.propData))} ${esc(r.propHora||'')}</b>`:''}. Vamos responder-lhe com a confirmação.</div>`;
+  $('#b').innerHTML=det+st+(r.estado==='cancelada'||r.resposta==='aceite'||r.estado==='confirmada'?'':`
+   <div class="btns" id="acts"><button class="ok" id="bOk">✓ Confirmo a reunião</button><button class="al" id="bOut">Preciso de outra data</button></div>
+   <div id="fOut" class="hid"><label>Que dia lhe dá jeito?</label><input type="date" id="pD"><label>A que horas?</label><input type="time" id="pH" value="${esc(r.hora)}"><label>Nota (opcional)</label><textarea id="pN" rows="2"></textarea><div class="btns"><button class="ok" id="bEnv">Enviar pedido de outra data</button></div></div>`)
+   +`<div id="err"></div>`;
+  $('#f').innerHTML=`${esc(r.resp||'')}${r.resp&&r.gabinete?' · ':''}${esc(r.gabinete||'')}${r.mail?' · '+esc(r.mail):''}`;
+  if($('#bIcs')) $('#bIcs').onclick=()=>ics(r);
+  if($('#bOk')) $('#bOk').onclick=()=>responder({resposta:'aceite'});
+  if($('#bOut')) $('#bOut').onclick=()=>{ $('#fOut').classList.remove('hid'); $('#bOut').style.display='none'; };
+  if($('#bEnv')) $('#bEnv').onclick=()=>{ const d=$('#pD').value; if(!d){ $('#pD').focus(); return; } responder({resposta:'outra',propData:d,propHora:$('#pH').value||'',notaCli:$('#pN').value.trim().slice(0,500)}); }; }
+async function responder(o){ const p=Object.assign({resposta:null,propData:null,propHora:null,notaCli:null},o,{respEm:new Date().toISOString()}); $$b(true);
+  try{ await ref.update(p); Object.assign(R,p); render(); if(R.aviso){ try{ fetch(R.aviso.replace(/\/+$/,'')+'/notify',{method:'POST',headers:{'Content-Type':'text/plain'},body:JSON.stringify({t:tok})}).catch(()=>{}); }catch(e){} } }catch(e){ $$b(false); $('#err').innerHTML=`<div class="st w">Não foi possível registar a resposta agora.</div>`+mailFallback(R,o.resposta==='aceite'?'Confirmo a reunião.':'Peço outra data: '+dtPT(o.propData)+' '+(o.propHora||'')); } }
+function $$b(dis){ document.querySelectorAll('button').forEach(b=>b.disabled=dis); }
+(async()=>{ if(!tok){ $('#tit').textContent='Ligação inválida'; $('#b').innerHTML='<p style="font-weight:700">Esta ligação não está completa. Abra a ligação exatamente como vem no email.</p>'; return; }
+  try{ firebase.initializeApp(FIREBASE_CONFIG); ref=firebase.firestore().collection('reunioesPub').doc(tok); const d=await ref.get(); if(!d.exists){ $('#tit').textContent='Reunião não encontrada'; $('#b').innerHTML='<p style="font-weight:700">Esta reunião já não existe ou a ligação foi substituída por uma mais recente. Veja o email mais recente que recebeu.</p>'; return; } R=d.data(); render(); }
+  catch(e){ $('#tit').textContent='Página temporariamente indisponível'; $('#b').innerHTML='<p style="font-weight:700">Não foi possível abrir a reunião. Por favor responda diretamente ao email que recebeu.</p>'; } })();
+</script></body></html>
