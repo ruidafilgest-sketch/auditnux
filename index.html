@@ -766,7 +766,7 @@ const FIREBASE_CONFIG = {
   messagingSenderId: "11672772536",
   appId: "1:11672772536:web:a31cbf0dc84dc75cfe794d"
 };
-const APP_VERSION='1.42.1';
+const APP_VERSION='1.42.3';
 /* Conta do gabinete (administradora da plataforma). Tem de ser igual ao email nas regras do Firestore. */
 const ADMIN_EMAIL = 'dafilgest.sistemas@gmail.com';
 const PRESET_ADMIN = { gabinete:'Dafilgest — Gabinete de Contabilidade, Unipessoal, Lda.', responsavel:'Rui Gonçalves', titulo:'Contabilista Certificado — Inscrito na OCC 46003', operadores:['Rui','Beatriz','Filipa'] };
@@ -9295,8 +9295,8 @@ async function rnForm(r0){ const cfg=await rnCfg(); let U=[]; try{ U=await empUn
    <label class="fld" id="rnAssOF" style="display:none">Qual o assunto?<input class="inp" id="rnAssO"></label>
    <label class="fld">Mensagem para o cliente (opcional — o cliente vê este texto)<textarea class="inp" id="rnMsg" rows="3" placeholder="Ex.: Traga, por favor, os extratos bancários de dezembro.">${esc(r.msg||'')}</textarea></label>
    <p class="hint" id="rnConf" style="margin:4px 0 0"></p>`,`<button class="btn" onclick="closeModal()">Cancelar</button><span class="sp"></span><button class="btn" id="rnSoG">${ico('save')} Só guardar</button><button class="btn pri" id="rnEnv">${ico('out')} Guardar e enviar proposta</button>`);
-  const fichaMail=nif=>{ const o=U.find(x=>x.nif===nif); return o&&o.f&&o.f.email||''; };
-  $('#rnEmp').onchange=e=>{ if(!$('#rnMail').value) $('#rnMail').value=fichaMail(e.target.value); };
+  const fichaMail=nif=>{ const o=U.find(x=>x.nif===nif); return o&&o.f&&(o.f.emailReun||o.f.email)||''; };
+  $('#rnEmp').onchange=e=>{ const prev=$('#rnMail').dataset.auto; if(!$('#rnMail').value||$('#rnMail').value===prev){ const m=fichaMail(e.target.value); $('#rnMail').value=m; $('#rnMail').dataset.auto=m; } };
   $('#rnLoc').onchange=e=>{ $('#rnVidF').style.display=e.target.value==='vid'?'':'none'; };
   $('#rnAss').onchange=e=>{ $('#rnAssOF').style.display=e.target.value==='Outro assunto'?'':'none'; };
   const conflito=async()=>{ const L=await rnLista(); const d=$('#rnData').value, h=$('#rnHora').value; const c=L.filter(x=>x.id!==r.id&&x.data===d&&!['cancelada','recusada'].includes(x.estado)); $('#rnConf').innerHTML=c.length?`${ico('alert')} Nesse dia já tem: ${c.map(x=>`<b>${esc(x.hora)}</b> ${esc(x.empresa)}`).join(' · ')}`:''; };
@@ -9347,6 +9347,93 @@ if(typeof iniDados==='function'){ const _iniD142=iniDados; iniDados=async functi
    {t:'Ativar a página de confirmação (Firebase — uma única vez)',q:'Para os clientes poderem confirmar sem login.',p:['Suba para o GitHub, junto com o index.html, o ficheiro <b>reuniao.html</b> (vem no mesmo zip).','Entre em <b>console.firebase.google.com</b> com a conta do AuditNux e abra o projeto <b>dafilgest-auditnux</b>.','No menu da esquerda: <b>Firestore Database</b> › separador <b>Regras</b>.','Logo a seguir à linha <b>match /databases/{database}/documents {</b>, cole o bloco de regras indicado nas instruções da versão (começa por <b>match /reunioesPub/{t}</b>).','Clique em <b>Publicar</b>.'],d:'Esta regra só deixa o cliente ler a sua reunião (quem tem a ligação) e responder «confirmo» ou «outra data». Não dá acesso a mais nenhum dado do AuditNux.',ir:['reunioes']}
   ]}); GUIA.forEach((c,k)=>c.n=String(k+1).padStart(2,'0')); if(typeof GUIA_CTX!=='undefined') GUIA_CTX.reunioes='reun'; if(typeof GUIA_NOME!=='undefined') GUIA_NOME.reunioes='Reuniões com clientes';
   const nv=GUIA.find(x=>x.id==='novidades'); if(nv) nv.tp.unshift({t:'1.42.1 — Envio automático de emails',q:'',p:['Os emails das reuniões (proposta, confirmação, cancelamento) saem sozinhos pelo serviço do gabinete, sem abrir o Gmail.','Quando o cliente responde, chega-lhe um aviso por email.'],ir:['reunioes']}); nv.tp.unshift({t:'1.42 — Reuniões com clientes',q:'',p:['Novo menu <b>Reuniões com clientes</b>: proponha a reunião por email, o cliente confirma numa página própria e só então fica confirmada no calendário.','Avisos no Início para as reuniões dos próximos 7 dias.'],ir:['reunioes']}); })();
+
+/* =========================================================================
+   1.42.2 — EMAILS DAS EMPRESAS
+   · Ficha: campos «Email» e «Email para reuniões» à vista.
+   · Empresas › «Emails das empresas»: colar uma lista de emails (ou um
+     Excel/CSV com NIF e email); o AuditNux sugere a empresa de cada email
+     pelo nome/domínio, o utilizador confirma e grava tudo de uma vez.
+   ========================================================================= */
+const EM_RE=/[A-Za-z0-9._%+\-]+@[A-Za-z0-9.\-]+\.[A-Za-z]{2,}/;
+const EM_GEN=new Set(['gmail','hotmail','live','outlook','sapo','yahoo','icloud','msn','mail','netcabo','clix','iol','aeiou','me','protonmail','gmx']);
+const EM_STOP=new Set(['lda','unipessoal','sociedade','soc','de','da','do','das','dos','e','sa','s','a','filhos','filho','irmaos','comercio','servicos','industria','industrias','construcoes','construcao','transportes','limitada','em','nome','individual','eni','cia','companhia','the','and']);
+const emNorm=s=>String(s||'').normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLowerCase();
+const emTok=nome=>[...new Set(emNorm(nome).replace(/[^a-z0-9 ]/g,' ').split(/\s+/).filter(t=>t.length>=3&&!EM_STOP.has(t)&&!/^\d+$/.test(t)))];
+const EM_NOMES=new Set('costa silva martins ferreira pereira santos oliveira sousa rodrigues fernandes goncalves gomes lopes marques alves almeida ribeiro pinto carvalho teixeira moreira correia mendes nunes soares vieira monteiro cardoso rocha neves coelho cruz cunha pires ramos reis simoes antunes matos fonseca machado araujo barbosa tavares lourenco castro freitas abreu faria campos vaz moura leite peixoto magalhaes macedo azevedo lima marinho miranda sa salgado guimaraes jose joao maria ana manuel antonio carlos paulo pedro rui luis jorge nuno andre ricardo miguel tiago sandra paula carla sofia rita marta patricia cristina fernando francisco'.split(' '));
+function emPartes(mail){ const [loc,dom]=emNorm(mail).split('@'); const dn=(dom||'').split('.'); const core=dn.filter((x,i)=>i===0||!['com','org','net','pt','eu','co','gov','edu','info','biz','br','es','fr','uk'].includes(x)).join(''); const gen=EM_GEN.has(dn[0]); const segs=loc.split(/[._\-+]+/).map(x=>x.replace(/[^a-z]/g,'')).filter(Boolean); return {loc:loc.replace(/[^a-z]/g,''),segs,core:gen?'':core.replace(/[^a-z]/g,''),gen}; }
+const emInic=nome=>emNorm(nome).replace(/[^a-z ]/g,' ').split(/\s+/).filter(w=>w&&!['lda','unipessoal','sa','de','da','do','das','dos','e','limitada'].includes(w)).map(w=>w[0]).join('');
+function emScore(mail,nome){ const T=emTok(nome); if(!T.length) return 0; const P=emPartes(mail); const ini=emInic(nome);
+  if(ini.length>=3&&(P.core===ini||P.segs.includes(ini))) return 0.95;
+  let m=0,tot=0,longo=false,noCore=0,mt=[]; for(const t of T){ tot+=t.length; if(P.core&&P.core.includes(t)){ m+=t.length; noCore++; mt.push(t); if(t.length>=5) longo=true; } else if(P.loc.includes(t)){ m+=t.length; mt.push(t); if(t.length>=5) longo=true; } else if(t.length>=6&&(P.loc+P.core).includes(t.slice(0,5))){ m+=t.length*0.6; } }
+  let s=m/tot; if(P.core&&T.some(t=>P.core===t||P.core.includes(t)&&t.length>=5)) s+=0.25;
+  if(!noCore&&mt.length&&mt.every(t=>EM_NOMES.has(t))&&!(mt.length>=2)) s*=0.4;
+  if(!longo&&s<0.9) s*=0.6; return Math.min(1,s); }
+function emLer(txt){ const L=[]; const vistos=new Set(); for(const ln of String(txt||'').split(/\r?\n/)){ const m=ln.match(EM_RE); if(!m) continue; const mail=m[0].toLowerCase().replace(/[.,;]+$/,''); if(vistos.has(mail)) continue; vistos.add(mail); const nif=(ln.replace(m[0],'').match(/\b[1-9]\d{8}\b/)||[])[0]||''; L.push({mail,nif}); } return L; }
+
+async function emAssociar(){ let U=[]; try{ U=await empUniverse(); }catch(e){} U=U.filter(o=>o.nif).sort((a,b)=>String(a.nome||a.nif).localeCompare(String(b.nome||b.nif)));
+  modal(`${ico('users')} Emails das empresas`,`<p class="hint" style="margin-top:0">Cole aqui os emails dos clientes (um por linha). Se a linha tiver também o NIF, a empresa fica logo certa. Também pode escolher um Excel/CSV com as colunas NIF e Email. Na lista seguinte o AuditNux sugere a empresa de cada email — confirme antes de gravar.</p>
+   <textarea class="inp mono" id="emTxt" rows="10" placeholder="geral@empresa.pt&#10;505403447 ; contabilidade@cliente.pt"></textarea>`,
+   `<button class="btn" id="emXls">${ico('upload')} Ler Excel / CSV</button><span class="sp"></span><button class="btn" onclick="closeModal()">Cancelar</button><button class="btn pri" id="emSeg">${ico('check')} Seguinte</button>`);
+  const seguinte=async L=>{ if(!L.length) return toast('Não encontrei emails no texto.','err'); const k=await emListaAdd(L.map(x=>x.mail)); if(k) toast(`${ico('save')} ${k} email(s) acrescentados à lista do gabinete.`,'ok'); emRever(L,U); };
+  $('#emSeg').onclick=()=>seguinte(emLer($('#emTxt').value));
+  $('#emXls').onclick=()=>{ const inp=document.createElement('input'); inp.type='file'; inp.accept='.xlsx,.xls,.csv,.txt'; inp.onchange=async()=>{ const f=inp.files[0]; if(!f) return; let linhas=[];
+    try{ if(/\.(csv|txt)$/i.test(f.name)) linhas=(await f.text()).split(/\r?\n/); else { const X=await xlsxLib(); const wb=X.read(new Uint8Array(await f.arrayBuffer()),{type:'array'}); for(const n of wb.SheetNames) for(const r of X.utils.sheet_to_json(wb.Sheets[n],{header:1,raw:false,defval:''})) linhas.push(r.join(' ; ')); } }
+    catch(e){ return toast('Não consegui ler o ficheiro: '+esc(e.message),'err'); } seguinte(emLer(linhas.join('\n'))); }; inp.click(); }; }
+
+function emRever(L,U){ const porNif=new Map(U.map(o=>[o.nif,o])); const gab=/dafilgest/i;
+  const R=L.map(x=>{ if(gab.test(x.mail)) return Object.assign(x,{sug:'',sc:0,gab:true,cand:[]}); if(x.nif&&porNif.has(x.nif)) return Object.assign(x,{sug:x.nif,sc:1,porNif:true,cand:[porNif.get(x.nif)]});
+    const c=U.map(o=>({o,s:emScore(x.mail,o.nome||'')})).filter(y=>y.s>0.2).sort((a,b)=>b.s-a.s).slice(0,5); const best=c[0], seg=c[1]; const auto=best&&best.s>=0.55&&(!seg||best.s-seg.s>=0.15);
+    return Object.assign(x,{sug:auto?best.o.nif:'',sc:best?best.s:0,cand:c.map(y=>y.o)}); });
+  const opts=(x)=>{ const cand=new Set(x.cand.map(o=>o.nif)); return `<option value="">— não associar —</option>${x.cand.length?`<optgroup label="Sugestões">${x.cand.map(o=>`<option value="${esc(o.nif)}" ${o.nif===x.sug?'selected':''}>${esc(o.nome||o.nif)} · ${esc(o.nif)}</option>`).join('')}</optgroup>`:''}<optgroup label="Todas as empresas">${U.filter(o=>!cand.has(o.nif)).map(o=>`<option value="${esc(o.nif)}">${esc(o.nome||o.nif)} · ${esc(o.nif)}</option>`).join('')}</optgroup>`; };
+  const tem=nif=>{ const o=porNif.get(nif); return o&&o.f&&o.f.email||''; };
+  const nAuto=R.filter(x=>x.sug).length, nGab=R.filter(x=>x.gab).length;
+  modal(`${ico('users')} Emails das empresas — confirmar`,`<p class="hint" style="margin-top:0"><b>${R.length}</b> emails · <b>${nAuto}</b> com empresa sugerida · <b>${R.length-nAuto-nGab}</b> por escolher${nGab?` · ${nGab} do gabinete (ignorados)`:''}. Confira cada linha: escolha a empresa ou deixe «não associar».</p>
+   <label class="lx-it"><input type="checkbox" id="emSub"><span>Substituir o email quando a ficha já tiver outro</span></label>
+   <div class="tbl-wrap" style="max-height:52vh;margin-top:6px"><table class="t"><thead><tr><th>Email</th><th>Empresa</th><th>Situação</th></tr></thead><tbody>${R.map((x,i)=>`<tr><td class="mono" style="white-space:nowrap">${esc(x.mail)}</td><td>${x.gab?'<span class="hint">email do gabinete — ignorado</span>':`<select class="inp" data-em="${i}" style="min-width:260px">${opts(x)}</select>`}</td><td class="hint" data-ems="${i}">${x.gab?'':x.porNif?'pelo NIF':x.sug?'sugestão':'escolha a empresa'}</td></tr>`).join('')}</tbody></table></div>`,
+   `<button class="btn" id="emVolta">Voltar</button><span class="sp"></span><button class="btn pri" id="emGrava">${ico('save')} Gravar nas fichas</button>`);
+  const sit=i=>{ const s=$(`[data-em="${i}"]`); const td=$(`[data-ems="${i}"]`); if(!s||!td) return; const n=s.value; const t=n?tem(n):''; td.innerHTML=!n?'não associar':t&&t!==R[i].mail?`já tem <b>${esc(t)}</b>`:t===R[i].mail?'<span class="st-ok">já está na ficha</span>':(R[i].porNif?'pelo NIF':s.value===R[i].sug?'sugestão':'escolhido'); };
+  R.forEach((x,i)=>{ const s=$(`[data-em="${i}"]`); if(s){ s.onchange=()=>sit(i); sit(i); } });
+  $('#emVolta').onclick=emAssociar;
+  $('#emGrava').onclick=async()=>{ const sub=$('#emSub').checked; const E=await empLoad(); let n=0,ja=0,man=0; const usados={};
+    for(let i=0;i<R.length;i++){ const s=$(`[data-em="${i}"]`); if(!s||!s.value) continue; const nif=s.value; (usados[nif]=usados[nif]||[]).push(R[i].mail); }
+    for(const nif in usados){ const mails=usados[nif]; const o=porNif.get(nif); const f=E[nif]||{nif,nome:o?o.nome:'',ies:{}}; const ant=f.email||'';
+      if(ant&&!sub&&!mails.includes(ant)){ ja++; if(!f.emailsOutros) f.emailsOutros=[]; for(const m of mails) if(m!==ant&&!f.emailsOutros.includes(m)) f.emailsOutros.push(m); await empSave(f); continue; }
+      f.email=(!sub&&ant&&mails.includes(ant))?ant:mails[0]; const resto=mails.filter(m=>m!==f.email); if(resto.length){ f.emailsOutros=[...new Set([...(f.emailsOutros||[]),...resto])]; } if(f.emailReun==null) f.emailReun=''; await empSave(f); n++; if(R.find(x=>x.mail===mails[0]&&!x.sug&&!x.porNif)) man++; }
+    S.EMP=null; try{ await empLoad(); }catch(e){} closeModal(); toast(`${ico('save')} Emails gravados em ${n} ficha(s)${ja?` · ${ja} ficha(s) já tinham outro email (o novo ficou como email adicional)`:''}.`,'ok'); if(S.view==='empresas') RENDER.empresas(); }; }
+
+/* ---- lista de emails do gabinete (guardada na base, nunca no ficheiro) ---- */
+async function emListaGet(){ const d=await kvGet('emails','lista'); return (d&&Array.isArray(d.L))?d.L:[]; }
+async function emListaAdd(mails){ const L=await emListaGet(); const n=new Set(L); let k=0; for(const m of mails){ const x=String(m||'').trim().toLowerCase(); if(EM_RE.test(x)&&!/dafilgest/i.test(x)&&!n.has(x)){ n.add(x); k++; } } if(k) await kvSet('emails','lista',{L:[...n].sort(),em:new Date().toISOString(),por:S.oper||''}); return k; }
+async function emTodos(){ const E=await empLoad(); const uso={}; const all=new Set(await emListaGet()); for(const f of Object.values(E)){ for(const m of [f.email,f.emailReun,...(f.emailsOutros||[])]){ if(!m) continue; all.add(m); (uso[m]=uso[m]||new Set()).add(f.nif); } } return {all:[...all].filter(m=>!/dafilgest/i.test(m)).sort(),uso}; }
+function emSelHtml(id,cur,nif,nome,T,vazio){ const sug=T.all.map(m=>({m,s:emScore(m,nome||'')})).filter(x=>x.s>=0.35&&x.m!==cur).sort((a,b)=>b.s-a.s).slice(0,6).map(x=>x.m);
+  const doNif=T.all.filter(m=>T.uso[m]&&T.uso[m].has(nif)&&m!==cur&&!sug.includes(m)); const livres=T.all.filter(m=>m!==cur&&!sug.includes(m)&&!doNif.includes(m)&&!T.uso[m]); const usados=T.all.filter(m=>m!==cur&&!sug.includes(m)&&!doNif.includes(m)&&T.uso[m]);
+  const o=m=>`<option value="${esc(m)}">${esc(m)}</option>`;
+  return `<select class="inp" id="${id}" data-emsel="1" style="width:100%"><option value="">${vazio}</option>${cur?`<option value="${esc(cur)}" selected>${esc(cur)}</option>`:''}${sug.length?`<optgroup label="Sugeridos para esta empresa">${sug.map(o).join('')}</optgroup>`:''}${doNif.length?`<optgroup label="Outros emails desta empresa">${doNif.map(o).join('')}</optgroup>`:''}${livres.length?`<optgroup label="Emails da lista ainda sem empresa">${livres.map(o).join('')}</optgroup>`:''}${usados.length?`<optgroup label="Emails já usados noutras empresas">${usados.map(m=>`<option value="${esc(m)}">${esc(m)}</option>`).join('')}</optgroup>`:''}<option value="__novo">➕ Novo email…</option></select><input class="inp" id="${id}N" type="email" placeholder="escreva o novo email" style="display:none;margin-top:6px">`; }
+function emSelBind(id,root){ const s=$('#'+id,root), n=$('#'+id+'N',root); if(!s||!n) return; s.onchange=()=>{ const novo=s.value==='__novo'; n.style.display=novo?'':'none'; if(novo) n.focus(); }; }
+function emSelVal(id,root){ const s=$('#'+id,root); if(!s) return null; if(s.value==='__novo'){ const v=($('#'+id+'N',root).value||'').trim().toLowerCase(); return v; } return s.value; }
+/* ---- campos na ficha ---- */
+const _empFicha1422=empFicha; empFicha=async function(nif,after){ await _empFicha1422.apply(this,arguments); const f=(S.EMP||{})[nif]||{}; const mb=$('#modal .mb'); if(!mb||$('#efMailB',mb)) return;
+  let T={all:[],uso:{}}; try{ T=await emTodos(); }catch(e){}
+  const html=`<div id="efMailB" style="grid-column:1/-1;margin-top:6px;padding:10px 12px;border:1px solid var(--line2);border-radius:12px"><b style="font-size:12.5px">Contactos por email</b><span class="hint"> — escolha da lista (ou «Novo email…»); fica gravado na empresa e é usado nas reuniões, nos pedidos ao cliente e nos envios</span>
+    <div class="row" style="gap:10px;margin-top:6px;flex-wrap:wrap"><label class="fld" style="flex:1;min-width:250px">Email da empresa${emSelHtml('efMail',f.email||'',nif,f.nome||'',T,'— sem email —')}</label><label class="fld" style="flex:1;min-width:250px">Email para reuniões (se for outro)${emSelHtml('efMailR',f.emailReun||'',nif,f.nome||'',T,'— o mesmo da empresa —')}</label></div>
+    ${(f.emailsOutros||[]).length?`<div class="hint" style="margin-top:4px">Outros emails conhecidos desta empresa: ${(f.emailsOutros||[]).map(esc).join(', ')}</div>`:''}</div>`;
+  const tr=$('#efTrab',mb); if(tr) tr.insertAdjacentHTML('beforebegin',html); else { const a=$('#efPme')?$('#efPme').closest('label'):($('#efCon')?$('#efCon').closest('label'):null); if(a) a.insertAdjacentHTML('afterend',html); else mb.insertAdjacentHTML('beforeend',html); }
+  emSelBind('efMail',mb); emSelBind('efMailR',mb);
+  const ok=$('#efOk'); if(ok){ const prev=ok.onclick; ok.onclick=async e=>{ const a=emSelVal('efMail',mb)||'', b=emSelVal('efMailR',mb)||''; const bad=[a,b].filter(x=>x&&!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(x)); if(bad.length||($('#efMail',mb).value==='__novo'&&!a)||($('#efMailR',mb).value==='__novo'&&!b)) return toast('Escreva um email válido no campo «Novo email».','err');
+      const outro=[a,b].filter(Boolean).find(m=>T.uso[m]&&[...T.uso[m]].some(n=>n!==nif)); if(outro&&!confirm(`O email ${outro} já está noutra empresa. Usar também nesta?`)) return;
+      window.__efMail={email:a.toLowerCase(),emailReun:b.toLowerCase()}; try{ await emListaAdd([a,b]); }catch(e){} return prev(e); }; } };
+const _empSave1422=empSave; empSave=async function(f){ if(window.__efMail&&f){ const m=window.__efMail; window.__efMail=null; f.email=m.email; f.emailReun=m.emailReun; } return _empSave1422.apply(this,arguments); };
+
+/* ---- botão em Empresas + reuniões usam o email para reuniões ---- */
+const _renEmp1422=RENDER.empresas; RENDER.empresas=async function(){ const r=await _renEmp1422.apply(this,arguments); try{ const b=$('#emIes'); if(b&&!$('#emMails')){ b.insertAdjacentHTML('afterend',` <button class="btn gold" id="emMails" style="margin-left:6px">${ico('users')} Emails das empresas</button>`); $('#emMails').onclick=emAssociar; } }catch(e){ console.error(e); } return r; };
+(function(){ if(typeof GUIA==='undefined') return; const em=GUIA.find(x=>x.id==='empresas'); if(em&&!em.tp.some(t=>/Emails das empresas/.test(t.t))) em.tp.push(
+   {t:'Emails das empresas (de uma vez)',q:'Para carregar a lista de emails do gabinete e associar muitos de uma vez.',p:['Os emails colados aqui ficam guardados na <b>lista do gabinete</b> — e aparecem na caixa de escolha da ficha de cada empresa, mesmo os que não associar agora.','Clique em <b>Empresas</b>.','Clique em <b>Emails das empresas</b> (ao lado de «Carregar IES»).','Cole a lista de emails (um por linha) — ou clique em <b>Ler Excel / CSV</b> e escolha uma listagem com NIF e email (ex.: exportada do CRMcontab, <b>sem senhas</b>).','Clique em <b>Seguinte</b>. Para cada email aparece a empresa sugerida (pelo NIF, ou pelo nome/domínio do email). Confira: mude a empresa na lista ou escolha «não associar».','Clique em <b>Gravar nas fichas</b>.'],d:'Se a ficha já tiver outro email, o novo fica como «outro email conhecido» — a não ser que marque «Substituir». Os emails do gabinete são ignorados.',ir:['empresas']},
+   {t:'Email da empresa e email para reuniões',q:'Na ficha de cada empresa.',p:['Abra a ficha da empresa (menu <b>Empresas</b>, clique na empresa).','No quadro <b>Contactos por email</b>, abra a caixa <b>Email da empresa</b>: em cima aparecem os emails <b>sugeridos para esta empresa</b>, depois os da lista ainda sem empresa.','Escolha o email. Se não estiver na lista, escolha <b>➕ Novo email…</b> (último da caixa) e escreva-o — fica também na lista do gabinete.','Se as reuniões forem com outra pessoa (ex.: o gerente), escolha-o em <b>Email para reuniões</b>.','Clique em <b>Guardar ficha</b>: o email fica gravado na empresa e é usado em todas as secções (reuniões, pedidos ao cliente, envios).'],d:'As reuniões usam o «Email para reuniões»; se estiver vazio, usam o «Email da empresa».',ir:['empresas']});
+  const nv=GUIA.find(x=>x.id==='novidades'); if(nv&&!nv.tp.some(t=>/1\.42\.2/.test(t.t))) nv.tp.unshift({t:'1.42.2 — Emails das empresas',q:'',p:['Na ficha, <b>Email da empresa</b> e <b>Email para reuniões</b> escolhem-se de uma caixa com a lista do gabinete (sugeridos primeiro) ou com <b>➕ Novo email…</b>.','Botão <b>Emails das empresas</b> em Empresas: cola-se uma lista e o AuditNux sugere a empresa de cada email.'],ir:['empresas']}); })();
+/* ---- reuniões e «o que pedir ao cliente»: caixa com a lista de emails ---- */
+const _modal1423=modal; modal=function(){ const r=_modal1423.apply(this,arguments); try{ const ids=['rnMail','pdMail'].filter(id=>document.getElementById(id)); if(ids.length) emTodos().then(T=>{ let dl=document.getElementById('emDL'); if(!dl){ dl=document.createElement('datalist'); dl.id='emDL'; document.body.appendChild(dl); } dl.innerHTML=T.all.map(m=>`<option value="${esc(m)}">`).join(''); for(const id of ids){ const i=document.getElementById(id); if(i){ i.setAttribute('list','emDL'); i.setAttribute('autocomplete','off'); } } }).catch(()=>{});
+  const bt=['rnEnv','rnSoG'].map(id=>document.getElementById(id)).filter(Boolean); for(const b of bt) b.addEventListener('click',()=>{ const v=(document.getElementById('rnMail')||{}).value; if(v) emListaAdd([v]).catch(()=>{}); },true); }catch(e){} return r; };
 </script>
 </body>
 </html>
